@@ -103,7 +103,7 @@
 %% =====================================================================
 \begin{scope}[xshift=9.10cm, yshift=-0.22cm]
   % row labels
-  \foreach \yy/\t in {-0.80/COSM, -1.62/POLARIS, -2.82/epochs, -3.70/CPU}
+  \foreach \yy/\t in {-0.80/COSM, -1.62/POLARIS, -2.82/intervals, -3.70/CPU}
     \node[anchor=east, font=\tiny, align=right] at (0.66,\yy) {\t};
 
   % decode-step braces
@@ -132,10 +132,10 @@
   \node[lbl, anchor=north west, align=left] at (0.74,-2.14)
        {{\color{red}$\uparrow$ setting $\theta_k$ chosen at launch}\quad {\color{navy}$\downarrow$ reward: that kernel's $\ell_k$ and $s_k$}};
 
-  % fixed-length epochs of prior learning-based controllers
+  % time-based reward over fixed-length intervals
   \draw[densely dashed, line width=0.4pt, gray] (0.74,-2.82) -- (8.20,-2.82);
   \foreach \x in {0.74,1.82,2.90,3.98,5.06,6.14,7.22} \draw[line width=0.5pt, gray] (\x,-2.70) -- (\x,-2.94);
-  \node[lbl, anchor=north west, text=gray!70!black] at (0.74,-2.98) {fixed-length epochs of prior learning controllers straddle kernels};
+  \node[lbl, anchor=north west, text=gray!70!black] at (0.74,-2.98) {a time-based reward over fixed-length intervals straddles kernels};
 
   % CPU applications and a context switch
   \node[draw=black, line width=0.4pt, fill=t1, minimum width=3.16cm, minimum height=0.36cm, anchor=west, inner sep=0, font=\tiny] at (0.74,-3.70) {App A};
