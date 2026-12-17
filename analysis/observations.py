@@ -1,10 +1,11 @@
 """Numbers behind the observations in Section II of the paper, for every LLM: replay variability,
 parameter interactions (one-at-a-time tuning) and per-kernel reward noise.
+Budget per application: --budget, or the lowest reachable slowdown if that is higher (as in Table II).
 usage: python3 analysis/observations.py [data/sweep.json] [--models bloom,...] [--budget 2]"""
 import argparse, os, statistics as st, sys
 import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'polaris'))
-from sweepdata import Sweep
+from sweepdata import Sweep, eff_budget
 from workloads import NAMES, MODEL_NAMES, LEVELS, COSM_DEFAULT
 
 ap = argparse.ArgumentParser()
@@ -31,12 +32,13 @@ for m in (a.models.split(',') if a.models else S.models()):
     for t in (a.apps.split(',') if a.apps else S.apps(m)):
         V = S.runs(m, t)
         M = S.table(m, t, min_rots=1)
+        b = eff_budget(S.table(m, t), a.budget)   # the budget, or the lowest reachable slowdown if that is higher
         rots = sorted(set().union(*[set(v) for v in V.values()]))
         dev = [max(abs(V[c][r]['thp'] / M[c][0] - 1) for r in V[c]) for c in V if len(V[c]) > 1]
-        feas = sorted((c for c in M if M[c][1] <= a.budget), key=lambda c: -M[c][0])
+        feas = sorted((c for c in M if M[c][1] <= b), key=lambda c: -M[c][0])
         winners = []
         for r in rots:
-            ok = [c for c in V if r in V[c] and V[c][r]['slow'] <= a.budget]
+            ok = [c for c in V if r in V[c] and V[c][r]['slow'] <= b]
             if ok:
                 winners.append(max(ok, key=lambda c: V[c][r]['thp']))
         infeas = sum(w not in feas for w in winners)
@@ -45,7 +47,7 @@ for m in (a.models.split(',') if a.models else S.models()):
         X = np.array([onehot(c) for c in C])
         w, *_ = np.linalg.lstsq(X, y, rcond=None)
         r2 = 1 - np.sum((y - X @ w) ** 2) / np.sum((y - y.mean()) ** 2)
-        start = COSM_DEFAULT if M[COSM_DEFAULT][1] <= a.budget else min(C, key=lambda c: M[c][1])
+        start = COSM_DEFAULT if M[COSM_DEFAULT][1] <= b else min(C, key=lambda c: M[c][1])
         cur = start
         for _ in range(10):
             prev = cur
@@ -53,7 +55,7 @@ for m in (a.models.split(',') if a.models else S.models()):
                 cand = []
                 for lv in LEVELS[j]:
                     v = cur.split(':'); v[j] = str(lv); c = ':'.join(v)
-                    if c in M and M[c][1] <= a.budget:
+                    if c in M and M[c][1] <= b:
                         cand.append(c)
                 if cand:
                     cur = max(cand, key=lambda c: M[c][0])
