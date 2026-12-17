@@ -15,7 +15,7 @@ DIR = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, '..', 'data', 're
 B = 2.0
 SHORT = {'10': 'TM', '22': 'Brw', '30': 'X', '40': 'Note', '51': 'Vid', '60': 'Mus', 'pa0': 'Lud', 'pa1': 'Cov',
          'pa2': 'Flo', 'sp70': 'lbm', 'sp71': 'omn', 'sp72': 'pov'}
-sty = {'bloom': (ps.NAVY, '-'), 'deepseek': (ps.RED, '--'), 'qwen2': (ps.ORANGE, '-.')}
+sty = {m: (ps.LLM_COLORS[m], ls) for m, ls in (('bloom', '-'), ('deepseek', '--'), ('qwen2', '-.'))}
 
 
 def smooth(v, k=3):
@@ -53,8 +53,9 @@ for k, (i0, i1) in enumerate(zip(starts[:-1], starts[1:])):
         a.axvspan(i0 + 0.5, i1 + 0.5, facecolor='#F3F3F3', lw=0, zorder=0)
     for ax in (a, b):
         ax.axvline(i0 + 0.5, color='#D9D9D9', lw=0.35, zorder=1)
-    a.text((i0 + i1) / 2 + 0.5, 1.02 if k % 2 == 0 else 1.11, SHORT[sched[i0]], ha='center', va='bottom',
-           fontsize=5.2, transform=mtrans.blended_transform_factory(a.transData, a.transAxes))
+    if k < len(apps):   # application names once, over round 1 (the order repeats every round)
+        a.text((i0 + i1) / 2 + 0.5, 1.02 if k % 2 == 0 else 1.13, SHORT[sched[i0]], ha='center', va='bottom', fontsize=5.6,
+               transform=mtrans.blended_transform_factory(a.transData, a.transAxes))
 
 for r in range(1, len(starts[:-1]) // len(apps)):
     x0 = starts[r * len(apps)] + 0.5
@@ -70,14 +71,14 @@ ss_mean = float(np.mean(single_means))
 a.axhline(1.0, color='black', lw=0.65, ls='-', zorder=2)
 a.axhline(ss_mean, color=ps.LAVENDER, lw=1.15, ls=':', zorder=3, label='Static-Shared avg')
 a.annotate('', xy=(455, 1.005), xytext=(455, ss_mean - 0.005),
-           arrowprops=dict(arrowstyle='<->', color=ps.NAVY, lw=0.9), zorder=6)
+           arrowprops=dict(arrowstyle='<->', color=ps.INK, lw=0.9), zorder=6)
 a.annotate('+10–15% vs. Static-Shared', xy=(455, 0.945), xytext=(455, 0.67),
-           ha='center', va='center', fontsize=5.8, fontweight='bold', color=ps.NAVY,
-           bbox=dict(facecolor='white', edgecolor=ps.NAVY, lw=0.45, pad=0.9),
-           arrowprops=dict(arrowstyle='->', color=ps.NAVY, lw=0.65), zorder=6)
+           ha='center', va='center', fontsize=5.8, fontweight='bold', color=ps.INK,
+           bbox=dict(facecolor='white', edgecolor=ps.INK, lw=0.45, pad=0.9),
+           arrowprops=dict(arrowstyle='->', color=ps.INK, lw=0.65), zorder=6)
 
-a.set_ylim(0.45, 1.18)
-a.set_yticks([0.5, 0.75, 1.0])
+a.set_ylim(0.45, 1.36)   # the 3-step mean peaks at 1.29 in round 1
+a.set_yticks([0.5, 0.75, 1.0, 1.25])
 a.set_ylabel('Norm. PIM\nthroughput', labelpad=4, fontsize=6.3)
 
 b.set_xlim(0.5, len(sched) + 0.5)
@@ -85,8 +86,8 @@ b.set_ylim(0, 4.55)
 b.set_yticks([0, 2, 4])
 ps.shade_budget(b, B, label='2% budget', lx=352, ha='right')
 h_, l_ = a.get_legend_handles_labels()
-b.legend(h_, l_, loc='upper right', bbox_to_anchor=(0.995, 0.97), ncol=4, fontsize=5.7,
-         handlelength=1.4, columnspacing=0.65)
+a.legend(h_, l_, loc='lower right', bbox_to_anchor=(1.0, 1.0), ncol=4, fontsize=6.0,
+         handlelength=1.8, columnspacing=0.9, borderaxespad=0.2)   # above rounds 2-4, clear of the round-1 labels
 b.set_ylabel('CPU\nslowdown (%)', labelpad=4, fontsize=6.3)
 b.set_xlabel('Decode step (OS switches applications every 15 steps)')
 

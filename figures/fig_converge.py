@@ -16,9 +16,9 @@ PATH = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, '..', 'data', 'l
 RUN = json.load(open(PATH))['detailed']['POLARIS (One-Hot)']
 B = 2.0
 sty = {
-    'bloom':    (ps.NAVY,   's', '-',  '#C6DBEF'),
-    'deepseek': (ps.RED,    'o', '--', '#FCBBA1'),
-    'qwen2':    (ps.ORANGE, '^', '-.', '#FEE6CE'),
+    'bloom':    (ps.LLM_COLORS['bloom'],    's', '-',  ps.LLM_LIGHT['bloom']),
+    'deepseek': (ps.LLM_COLORS['deepseek'], 'o', '--', ps.LLM_LIGHT['deepseek']),
+    'qwen2':    (ps.LLM_COLORS['qwen2'],    '^', '-.', ps.LLM_LIGHT['qwen2']),
 }
 MARK_STEPS = [0, 1, 4, 9, 24, 59, 119, 199]  # 0-based indices for steps 1, 2, 5, 10, 25, 60, 120, 200
 
