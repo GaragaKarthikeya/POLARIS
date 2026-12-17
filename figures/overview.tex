@@ -1,4 +1,4 @@
-\documentclass[border=2pt]{standalone}
+\documentclass[border={6pt 2pt 6pt 2pt}]{standalone}
 \usepackage[T1]{fontenc}
 \usepackage{libertine}
 \usepackage{amsmath}
@@ -40,13 +40,13 @@
 
 \node[hostbox, minimum width=1.82cm, minimum height=1.22cm] (cpu) at (0.14,-0.44) {};
 \node[anchor=north, font=\fontsize{6.2}{7}\selectfont\bfseries] at (1.05,-0.47) {CPU Cores};
-\node[box, fill=hostc!55, minimum width=0.72cm, minimum height=0.32cm, font=\fontsize{5.8}{6.5}\selectfont] (appa) at (0.24,-0.82) {App A};
-\node[box, fill=hostc!18, minimum width=0.72cm, minimum height=0.32cm, font=\fontsize{5.8}{6.5}\selectfont] (appb) at (1.14,-0.82) {App B};
+\node[box, fill=hostc!55, minimum width=0.72cm, minimum height=0.32cm, font=\fontsize{6.2}{7}\selectfont] (appa) at (0.24,-0.82) {App A};
+\node[box, fill=hostc!18, minimum width=0.72cm, minimum height=0.32cm, font=\fontsize{6.2}{7}\selectfont] (appb) at (1.14,-0.82) {App B};
 \draw[->, line width=0.45pt] (appa.east) -- (appb.west);
 \node[lbl, anchor=north, align=center] at (1.05,-1.18) {OS switch /\\2-core co-run};
 
 \node[polbox, line width=0.85pt, minimum width=6.42cm, minimum height=1.22cm] (pol) at (2.10,-0.44) {};
-\node[anchor=north, font=\fontsize{6.5}{7.2}\selectfont\bfseries, text=polc!75!black] at (5.31,-0.46) {PIM Runtime + POLARIS Agent \textnormal{\fontsize{5.8}{6.5}\selectfont (17.5\,KB per application)}};
+\node[anchor=north, font=\fontsize{6.5}{7.2}\selectfont\bfseries, text=polc!75!black] at (5.31,-0.46) {PIM Runtime + POLARIS Agent \textnormal{\fontsize{6.2}{7}\selectfont (17.5\,KB per application)}};
 
 \node[box, minimum width=1.94cm, minimum height=0.58cm, font=\fontsize{6.0}{7}\selectfont] (sel) at (2.24,-0.92) {Select $\theta_k$ via\\Thompson sampling};
 \node[box, minimum width=1.78cm, minimum height=0.58cm, font=\fontsize{6.0}{7}\selectfont] (mod) at (4.42,-0.92) {Per-app / mix model\\of $\log\ell$ and $s_i$};
@@ -109,15 +109,15 @@
        node[midway, above=2pt, font=\fontsize{6.0}{6.8}\selectfont] {Step $t{+}1$};
 
   % Shared kernel layout
-  \def\K{1.28/0.60/Gen/pimc!28, 1.88/0.44/Attn/polc!35, 2.32/0.60/Gate/pimc!45, 2.92/0.76/Down/pimc!28, 3.68/0.60/Up/pimc!45, 4.28/1.10/Out/navyc!25,
-         5.44/0.60/Gen/pimc!28, 6.04/0.44/Attn/polc!35, 6.48/0.60/Gate/pimc!45, 7.08/0.76/Down/pimc!28, 7.84/0.52/Up/pimc!45}
+  \def\K{1.28/0.60/Gen/pimc!28, 1.88/0.54/Attn/polc!35, 2.42/0.60/Gate/pimc!45, 3.02/0.76/Down/pimc!28, 3.78/0.56/Up/pimc!45, 4.34/1.04/Out/navyc!25,
+         5.44/0.60/Gen/pimc!28, 6.04/0.54/Attn/polc!35, 6.58/0.60/Gate/pimc!45, 7.18/0.72/Down/pimc!28, 7.90/0.46/Up/pimc!45}
 
   % Row 1: COSM static (hatched grey)
   \foreach \x/\w/\n/\c in \K {
     \node[draw=black, line width=0.45pt, fill=black!12, postaction={pattern={north east lines}, pattern color=black!45},
           minimum width=\w cm, minimum height=0.42cm, anchor=west, inner sep=0, font=\fontsize{5.8}{6.5}\selectfont] at (\x,-0.92) {$\theta_0$};
   }
-  \node[lbl, anchor=north west, text=black!75] at (1.28,-1.16) {Fixed $\theta_0 = (128, 0, 16, 12, 480)$ (Table~I order) for every kernel and application};
+  \node[lbl, anchor=north west, text=black!75] at (1.28,-1.16) {One fixed $\theta_0 = (128, 0, 16, 12, 480)$ for every kernel and application};
 
   % Row 2: POLARIS per-kernel with host barriers
   \foreach \x/\w/\n/\c in \K {

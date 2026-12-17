@@ -44,7 +44,7 @@ for m in models:
     mr = [r for r in rows if r[0] == m]
     for r in mr:
         xs.append(x); labels.append(SHORT[r[1]]); x += 1
-    xs.append(x); labels.append('GMEAN'); groups.append((m, xs[-len(mr) - 1], x)); x += 1.6
+    xs.append(x); labels.append('Mean'); groups.append((m, xs[-len(mr) - 1], x)); x += 1.6
 
 gm = lambda v: float(np.exp(np.nanmean(np.log(v))))
 vals = {k: [] for k in ('d', 's', 'p', 'cd', 'cs', 'cp', 'over')}
@@ -114,10 +114,15 @@ b.set_xticklabels(labels, rotation=90, fontsize=5.8)
 
 # callout on the BLOOM geomean Static-Shared slowdown, placed over omnetpp/povray
 bl_gm_x = groups[0][2]
-b.annotate('0.94% mean\n(half the budget)', xy=(bl_gm_x, vals['cs'][12] + 0.08), xytext=(bl_gm_x - 2.3, 3.35),
+b.annotate('Static-Shared uses\nhalf the budget', xy=(bl_gm_x, vals['cs'][12] + 0.08), xytext=(bl_gm_x - 2.3, 3.35),
            ha='center', va='center', fontsize=5.6, fontweight='bold', color=ps.INK,
            bbox=dict(facecolor='white', edgecolor=ps.INK, lw=0.45, pad=0.9),
            arrowprops=dict(arrowstyle='->', color=ps.INK, lw=0.6, shrinkA=0, shrinkB=1), zorder=6)
+
+# near-zero slowdowns (e.g., 520.omnetpp) would otherwise look like missing bars
+for xi, cd_, cs_, cp_ in zip(xs, vals['cd'], vals['cs'], vals['cp']):
+    if max(cd_, cs_, cp_) < 0.15:   # all three bars below 0.15% (negative = noise around zero)
+        b.text(xi, 0.12, r'$\approx$0', ha='center', va='bottom', fontsize=6.0, color=ps.INK, zorder=5)
 
 fig.tight_layout(pad=0.25, h_pad=0.30)
 fig.align_ylabels([a, b])
