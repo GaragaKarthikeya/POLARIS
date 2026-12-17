@@ -3,3 +3,5 @@ __pycache__/
 figures/out/
 figures/*.aux
 figures/*.log
+benchmarks/bench_polaris
+benchmarks/bench_polaris_native

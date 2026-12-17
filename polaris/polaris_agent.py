@@ -9,8 +9,9 @@ Reward        : the kernel's own latency (decode latency is the sum of kernel la
                 objective itself) with a Lagrangian penalty on the CPU slowdown: cost = lat * (1 + mu * (slow - b)).
 Learner       : contextual bandit (gamma = 0: one kernel's config does not change the next kernel's latency).
                 Per application, two Bayesian linear models over knob features (per-level one-hots + per-kernel
-                offset; pairwise level combinations are optional and did not help) predict log-latency and CPU slowdown. Thompson sampling
-                picks the config. mu (per application) follows dual ascent on the measured decode-level slowdown.
+                offset; pairwise level combinations are optional and did not help) predict log-latency and CPU
+                slowdown. Thompson sampling picks the config. mu (per application) follows dual ascent on the
+                measured decode-level slowdown.
 """
 import json
 import random

@@ -1,56 +1,71 @@
-"""Fig. 3: POLARIS learning from an empty model with one application on the CPU (2% budget). One line per model:
-geomean over its applications of the throughput of the chosen settings, normalized to each application's best
-setting; band: range over applications.  usage: python3 figures/fig_converge.py [data/emulate]"""
-import glob, json, os, sys
+"""Fig. 4: single-core learning from an empty model (2% budget), per LLM: throughput relative to the Per-App Oracle
+(top; geometric mean over the 12 applications, band: min-max) and mean CPU slowdown (bottom), on a logarithmic step
+axis. Same run as Table II (analysis/learner_comparison.py, row POLARIS (One-Hot), 10 seeds x 200 steps).
+usage: python3 figures/fig_converge.py [data/learner_comparison.json]"""
+import json, os, sys
 import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE); sys.path.insert(0, os.path.join(HERE, '..', 'scripts'))
+sys.path.insert(0, HERE); sys.path.insert(0, os.path.join(HERE, '..', 'polaris'))
 import paper_style as ps
 ps.apply()
 import matplotlib.pyplot as plt
+from matplotlib.ticker import FixedLocator, ScalarFormatter
 from workloads import MODEL_NAMES
 
-DIR = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, '..', 'data', 'emulate')
+PATH = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, '..', 'data', 'learner_comparison.json')
+RUN = json.load(open(PATH))['detailed']['POLARIS (One-Hot)']
 B = 2.0
-sty = {'bloom': (ps.NAVY, 's', '-', ps.LBLUE), 'deepseek': (ps.RED, 'o', '--', '#F2DCDB'), 'qwen2': (ps.GREEN, '^', '-.', ps.LGREEN)}
+sty = {
+    'bloom':    (ps.NAVY,   's', '-',  '#C6DBEF'),
+    'deepseek': (ps.RED,    'o', '--', '#FCBBA1'),
+    'qwen2':    (ps.ORANGE, '^', '-.', '#FEE6CE'),
+}
+MARK_STEPS = [0, 1, 4, 9, 24, 59, 119, 199]  # 0-based indices for steps 1, 2, 5, 10, 25, 60, 120, 200
 
-def smooth(x, k=5):
-    return np.array([x[max(0, i - k + 1): i + 1].mean() for i in range(len(x))])
 
-fig, (a, b) = plt.subplots(2, 1, figsize=(ps.COL, 2.05), sharex=True, gridspec_kw={'height_ratios': [1.7, 1]})
+fig, (a, b) = plt.subplots(2, 1, figsize=(ps.COL, 1.78), sharex=True, gridspec_kw={'height_ratios': [1.45, 1.0]})
 for m in ('bloom', 'deepseek', 'qwen2'):
-    files = sorted(glob.glob(os.path.join(DIR, f'{m}_converge_*.json')))
-    if not files:
-        continue
-    Q, Sl = [], []
-    for f in files:
-        d = json.load(open(f))
-        app = d['schedule'][0]
-        st_ = d['static'][app]
-        best = max((c for c in st_ if st_[c][1] <= max(B, min(v[1] for v in st_.values()))), key=lambda c: st_[c][0])
-        Q.append(np.array(d['thp']).mean(0) / st_[best][0])
-        Sl.append(np.array(d['slow']).mean(0))
+    Q = [RUN[m][app]['curve_thp'] for app in RUN[m]]
+    Sl = [RUN[m][app]['curve_slow'] for app in RUN[m]]
     Q, Sl = np.array(Q), np.array(Sl)
     g = np.exp(np.log(Q).mean(0))
     x = np.arange(1, Q.shape[1] + 1)
     c, mk, ls, light = sty[m]
-    a.fill_between(x, smooth(Q.min(0)), smooth(Q.max(0)), color=light, alpha=0.5, lw=0)
-    a.plot(x, smooth(g), color=c, ls=ls, marker=mk, markevery=25, mec='black', mew=0.4, label=MODEL_NAMES[m])
-    b.plot(x, smooth(Sl.mean(0)), color=c, ls=ls, marker=mk, markevery=25, mec='black', mew=0.4)
-    r95 = next((i + 1 for i in range(len(g) - 9) if g[i:i + 10].mean() >= 0.95), None)
-    print(f'{MODEL_NAMES[m]:17s} {len(files)} apps: first 10 {g[:10].mean():.3f}, last 20 {g[-20:].mean():.3f} (apps {Q[:, -20:].mean(1).min():.3f}-{Q[:, -20:].mean(1).max():.3f}), '
-          f'steps to 95% {r95}, CPU first 25 {Sl[:, :25].mean():.2f}% last 50 {Sl[:, -50:].mean():.2f}% (max app {Sl[:, -50:].mean(1).max():.2f}%)')
-a.axhline(1.0, color='black', lw=0.7)
-a.set_ylabel('PIM throughput\n(norm. to best)', labelpad=4)
-a.set_ylim(0.6, 1.15)
-ps.top_legend(a, 3, handlelength=1.8)
-b.axhline(B, color='black', lw=0.8)
-b.text(x[-1], B + 0.3, '2% budget', ha='right', va='bottom', fontsize=6)
-b.set_ylabel('CPU slow-\ndown (%)', labelpad=4)
-b.set_xlabel('Decode step')
-b.set_xlim(1, x[-1])
-b.set_ylim(0, 4.5)
-fig.tight_layout(h_pad=0.3)
+    a.fill_between(x, Q.min(0), Q.max(0), color=light, alpha=0.35, lw=0, zorder=1)
+    a.plot(x, g, color=c, ls=ls, lw=1.25, marker=mk, markevery=MARK_STEPS, ms=3.8,
+           mec='black', mew=0.45, label=MODEL_NAMES[m], zorder=3)
+    b.plot(x, Sl.mean(0), color=c, ls=ls, lw=1.25, marker=mk, markevery=MARK_STEPS, ms=3.8,
+           mec='black', mew=0.45, zorder=3)
+    print(f'{MODEL_NAMES[m]:17s} step 3 {g[2]:.3f}, step 5 {g[4]:.3f}, min from step 5 {g[4:].min():.3f}, '
+          f'first 10 {g[:10].mean():.3f}, last 20 {g[-20:].mean():.3f}')
+
+for ax in (a, b):
+    ax.set_xscale('log')
+    ax.set_xlim(1, 200)
+    ax.axvline(5, color=ps.DARK, lw=0.65, ls=':', zorder=2)
+
+a.axhline(1.0, color='black', lw=0.7, ls='--', zorder=2)
+a.annotate('Reaches Per-App\nOracle at step 5\n(95.5% mean, steps 1-10)', xy=(5.1, 1.0), xytext=(15.0, 0.68),
+           ha='left', va='center', fontsize=5.8, fontweight='bold', color=ps.INK,
+           bbox=dict(facecolor='white', edgecolor=ps.INK, lw=0.45, pad=0.9),
+           arrowprops=dict(arrowstyle='->', color=ps.INK, lw=0.65, connectionstyle='arc3,rad=-0.16'), zorder=6)
+a.set_ylabel('Norm. PIM\nthroughput', labelpad=4, fontsize=6.3)
+a.set_ylim(0.5, 1.4)
+a.set_yticks([0.6, 0.8, 1.0, 1.2])
+ps.top_legend(a, 3, handlelength=1.7, columnspacing=0.6)
+
+b.set_ylim(0, 4.4)
+b.set_yticks([0, 2, 4])
+ps.shade_budget(b, B, label='2% budget', lx=190, ha='right')
+b.set_ylabel('CPU\nslowdown (%)', labelpad=4, fontsize=6.3)
+b.set_xlabel('Decode step (log scale)')
+b.xaxis.set_major_locator(FixedLocator([1, 2, 5, 10, 25, 50, 100, 200]))
+fmt = ScalarFormatter()
+fmt.set_scientific(False)
+b.xaxis.set_major_formatter(fmt)
+b.xaxis.set_minor_locator(FixedLocator([]))
+
+fig.tight_layout(pad=0.25, h_pad=0.28)
 fig.align_ylabels([a, b])
 os.makedirs(os.path.join(HERE, 'out'), exist_ok=True)
 for ext in ('pdf', 'png'):
