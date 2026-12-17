@@ -43,7 +43,7 @@ def split_ctx(ctx):
 class Agent:
     def __init__(self, budget=0.05, seed=1, mode='ts', start='128:16:12:480:0', pairwise=0, prior_sd=0.3,
                  lat_noise=0.10, slow_noise=0.02, eta=1.0, mu_max=100.0, eps=0.1, budget_in_pct=0,
-                 constraint='lagrange', margin_eta=0.25, ts_scale=0.3, mu0=5.0):
+                 constraint='lagrange', margin_eta=0.25, ts_scale=0.3, mu0=5.0, kappa=1.0, q=0.1):
         self.budget = float(budget) / (100.0 if int(budget_in_pct) else 1.0)
         self.mode, self.start = mode, start
         self.prior_sd, self.lat_noise, self.slow_noise = float(prior_sd), float(lat_noise), float(slow_noise)
@@ -52,6 +52,10 @@ class Agent:
         # 'ctsm'    : constrained Thompson sampling, feasible iff sampled s <= b - margin; the margin is adapted from
         #             the measured slowdown so that the long-run slowdown tracks b
         self.constraint, self.margin_eta = constraint, float(margin_eta)
+        # 'safe'    : every kernel's predicted slowdown + kappa*sd <= b - margin (a convex mix of kernels at or under b keeps
+        #             each decode step under b); latency is Thompson-sampled among those settings; with none, the setting
+        #             with the lowest upper bound. The margin tracks the share of steps over b toward q.
+        self.kappa, self.q = float(kappa), float(q)
         self.ts_scale, self.mu0 = float(ts_scale), float(mu0)   # posterior-draw temperature; initial budget multiplier
         self.rng = random.Random(seed)
         self.np_rng = np.random.default_rng(seed)
@@ -67,7 +71,7 @@ class Agent:
         prior = np.full(self.F, 1.0 / self.prior_sd ** 2)
         prior[self.Fc:] = 1e-4                                  # per-kernel offsets: nearly flat prior
         return dict(A=[np.diag(prior), np.diag(prior)], b=[np.zeros(self.F), np.zeros(self.F)],
-                    kern={}, mu=self.mu0, margin=0.0, dec=[0.0, 0.0], cache=None)
+                    kern={}, mu=self.mu0, margin=0.0, dec=[0.0, 0.0], cache=None, w={}, plan=None)
 
     def _model(self, app):
         if app not in self.apps:
@@ -91,7 +95,7 @@ class Agent:
         self.apps = {}
         for a, m in d['apps'].items():
             self.apps[a] = dict(A=[np.array(x) for x in m['A']], b=[np.array(x) for x in m['b']], kern=m['kern'],
-                                mu=m['mu'], margin=m.get('margin', 0.0), dec=[0.0, 0.0], cache=None)
+                                mu=m['mu'], margin=m.get('margin', 0.0), dec=[0.0, 0.0], cache=None, w={}, plan=None)
         self.tab = {tuple(k.split('\t')): v for k, v in d['tab'].items()}
         self.fac = {}
         for k, v in d['fac'].items():
@@ -155,6 +159,10 @@ class Agent:
                     return (s[1] / s[0] if s and s[0] else -1e9) + 1e-9 * self.rng.random()
                 pick.append(str(min(LV[j], key=score)))
             return ':'.join(pick)
+        if self.constraint == 'safe':
+            return CONFIGS[self._safe_pick(ctx, sample=True)]
+        if self.constraint == 'plan':
+            return CONFIGS[self._plan_pick(ctx, sample=True)]
         lat, slow = self.predict(ctx, sample=True)              # Thompson sampling on the application's model
         if self.constraint in ('ctsm', 'ctsm_mean'):
             m = self._model(split_ctx(ctx)[0])
@@ -166,7 +174,61 @@ class Agent:
             return CONFIGS[int(np.argmin(slow))]
         return CONFIGS[int(np.argmin(self.cost(lat, slow, mu)))]
 
+    def _slow_sd(self, m, k):
+        L = self._posterior(m)[1][1]
+        Xa = np.zeros((len(CONFIGS), self.F)); Xa[:, :self.Fc] = self.X; Xa[:, self.Fc + k] = 1.0
+        return np.linalg.norm(Xa @ L, axis=1)
+
+    def _safe_pick(self, ctx, sample):
+        app, kernel = split_ctx(ctx)
+        m = self._model(app)
+        k = self._kernel_index(m, kernel)
+        lat, s_draw = self.predict(ctx, sample=sample)
+        slow = self.predict(ctx, sample=False)[1]
+        ub = slow + self.kappa * self._slow_sd(m, k)
+        ok = ub <= self.budget - m['margin']
+        if ok.any():
+            return int(np.argmin(np.where(ok, lat, np.inf)))
+        return int(np.argmin(s_draw))          # none provably under b yet: explore toward low slowdown
+
+    MU_GRID = np.concatenate([[0.0], np.logspace(-1, 4, 60)])
+
+    def _plan_pick(self, ctx, sample):
+        """'plan': once per decode step, one posterior draw for all of the application's kernels; the multiplier is the
+        smallest one whose choices keep the step's predicted slowdown (latency-weighted mix of the kernels, posterior
+        mean + kappa*sd) at or under b - margin. The step, not the long-run average, meets the budget."""
+        app, kernel = split_ctx(ctx)
+        m = self._model(app)
+        k = self._kernel_index(m, kernel)
+        key = (sample, tuple(sorted(m['kern'].values())))
+        if m.get('plan') is None or m['plan'][0] != key:
+            post = self._posterior(m)
+            wl = post[0][0] + (self.ts_scale * (post[0][1] @ self.np_rng.standard_normal(self.F)) if sample else 0)
+            ws = post[1][0]
+            Lc = post[1][1]
+            kk = sorted(m['kern'].values())
+            lat = np.array([np.exp(self.X @ wl[:self.Fc] + wl[self.Fc + j]) for j in kk])          # K x C
+            slow = np.array([self.X @ ws[:self.Fc] + ws[self.Fc + j] for j in kk])
+            if self.kappa > 0:
+                slow = slow + self.kappa * np.array([self._slow_sd(m, j) for j in kk])
+            wt = np.array([m['w'].get(j, 1.0) for j in kk])[:, None]
+            b = self.budget - m['margin']
+            pick = None
+            for mu in self.MU_GRID:
+                c = np.argmin(lat * (1.0 + mu * (slow - self.budget)), axis=1)
+                L = wt[:, 0] * lat[np.arange(len(kk)), c]
+                if (L * slow[np.arange(len(kk)), c]).sum() / L.sum() <= b:
+                    pick = c; break
+            if pick is None:
+                pick = np.argmin(slow, axis=1)
+            m['plan'] = (key, dict(zip(kk, pick.tolist())))
+        return m['plan'][1][k]
+
     def best(self, ctx):
+        if self.constraint == 'plan':
+            return CONFIGS[self._plan_pick(ctx, sample=False)]
+        if self.constraint == 'safe':
+            return CONFIGS[self._safe_pick(ctx, sample=False)]
         lat, slow = self.predict(ctx, sample=False)
         if self.constraint in ('ctsm', 'ctsm_mean'):
             ok = slow <= self.budget - self._model(split_ctx(ctx)[0])['margin']
@@ -191,6 +253,7 @@ class Agent:
         for j, x in enumerate(cfg.split(':')):
             f = self.fac.setdefault((ctx, j, x), [0, 0.0])
             f[0] += 1; f[1] += rel
+        m['w'][self._kernel_index(m, kernel)] = weight
         m['dec'][0] += weight * lat
         m['dec'][1] += weight * cpu_lat
 
@@ -198,8 +261,12 @@ class Agent:
         """once per decode step: refresh posteriors, and dual ascent on each application's CPU budget."""
         for m in self.apps.values():
             m['cache'] = None
+            m['plan'] = None
             if m['dec'][0] > 0:
                 slow = 1 - m['dec'][1] / m['dec'][0]
                 m['mu'] = min(self.mu_max, max(0.0, m['mu'] + self.eta * (slow - self.budget) / self.budget))
-                m['margin'] = min(self.budget, max(-0.5 * self.budget, m['margin'] + self.margin_eta * (slow - self.budget)))
+                if self.constraint in ('safe', 'plan') and self.q >= 0:     # quantile tracking: the share of steps over b settles at q
+                    m['margin'] = min(self.budget, max(-0.5 * self.budget, m['margin'] + self.margin_eta * self.budget * ((slow > self.budget) - self.q)))
+                else:
+                    m['margin'] = min(self.budget, max(-0.5 * self.budget, m['margin'] + self.margin_eta * (slow - self.budget)))
             m['dec'] = [0.0, 0.0]
