@@ -1,0 +1,108 @@
+Thursday 17 December 2026 04:34:50 PM IST
+ 16:34:50 up 22 days, 10:42,  0 users,  load average: 6.12, 23.87, 30.32
+Model name:                           12th Gen Intel(R) Core(TM) i9-12900K
+--- run 1
+POLARIS C++ Microbenchmark (F=33, N_CFG=405, trials=5000, sink=3078960)
+  Persistent state (A[2] + b[2])      : 17952 bytes (17.53 KB)
+  Working state (+ mean + L_A)        : 35904 bytes (35.06 KB)
+  choose_kernel (17-exp, L_cov full)  : median = 1.626 us, p99 = 1.913 us
+  choose_kernel_fast (17-exp, 18 rows): median = 1.143 us, p99 = 1.365 us
+  choose_kernel_chol (LA^T solve)     : median = 2.352 us, p99 = 2.690 us
+  update_kernel (sparse 6-nnz)        : median = 0.030 us, p99 = 0.050 us
+  update_kernel (dense 33x33)         : median = 0.226 us, p99 = 0.298 us
+  end_decode (inv + 2nd chol)         : median = 24.298 us, p99 = 26.338 us
+  end_decode_fast (chol-only)         : median = 8.696 us, p99 = 9.475 us
+
+Full-token CPU time [chol-solve choose + chol-only refresh] (choose 2.35 us, refresh 8.70 us, sparse update 0.030 us):
+  BLOOM-1B1      (K= 81 launches, U=6 types, ~5.4 ms/tok): per-type =   25.2 us (0.47% CPU) | per-launch =  201.6 us (3.73% CPU)
+  Qwen2-0.5B     (K=121 launches, U=6 types, ~3.6 ms/tok): per-type =   26.4 us (0.73% CPU) | per-launch =  296.9 us (8.25% CPU)
+  DeepSeek-1.5B  (K=140 launches, U=5 types, ~9.3 ms/tok): per-type =   24.7 us (0.27% CPU) | per-launch =  342.2 us (3.68% CPU)
+
+Full-token CPU time [L_cov choose (fast) + inverse refresh] (choose 1.14 us, refresh 24.30 us, sparse update 0.030 us):
+  BLOOM-1B1      (K= 81 launches, U=6 types, ~5.4 ms/tok): per-type =   33.6 us (0.62% CPU) | per-launch =  119.3 us (2.21% CPU)
+  Qwen2-0.5B     (K=121 launches, U=6 types, ~3.6 ms/tok): per-type =   34.8 us (0.97% CPU) | per-launch =  166.2 us (4.62% CPU)
+  DeepSeek-1.5B  (K=140 launches, U=5 types, ~9.3 ms/tok): per-type =   34.2 us (0.37% CPU) | per-launch =  188.5 us (2.03% CPU)
+--- run 2
+POLARIS C++ Microbenchmark (F=33, N_CFG=405, trials=5000, sink=3078960)
+  Persistent state (A[2] + b[2])      : 17952 bytes (17.53 KB)
+  Working state (+ mean + L_A)        : 35904 bytes (35.06 KB)
+  choose_kernel (17-exp, L_cov full)  : median = 1.623 us, p99 = 1.963 us
+  choose_kernel_fast (17-exp, 18 rows): median = 1.145 us, p99 = 1.398 us
+  choose_kernel_chol (LA^T solve)     : median = 2.349 us, p99 = 2.688 us
+  update_kernel (sparse 6-nnz)        : median = 0.030 us, p99 = 0.041 us
+  update_kernel (dense 33x33)         : median = 0.203 us, p99 = 0.269 us
+  end_decode (inv + 2nd chol)         : median = 24.294 us, p99 = 26.315 us
+  end_decode_fast (chol-only)         : median = 8.700 us, p99 = 9.955 us
+
+Full-token CPU time [chol-solve choose + chol-only refresh] (choose 2.35 us, refresh 8.70 us, sparse update 0.030 us):
+  BLOOM-1B1      (K= 81 launches, U=6 types, ~5.4 ms/tok): per-type =   25.2 us (0.47% CPU) | per-launch =  201.4 us (3.73% CPU)
+  Qwen2-0.5B     (K=121 launches, U=6 types, ~3.6 ms/tok): per-type =   26.4 us (0.73% CPU) | per-launch =  296.6 us (8.24% CPU)
+  DeepSeek-1.5B  (K=140 launches, U=5 types, ~9.3 ms/tok): per-type =   24.6 us (0.27% CPU) | per-launch =  341.8 us (3.67% CPU)
+
+Full-token CPU time [L_cov choose (fast) + inverse refresh] (choose 1.15 us, refresh 24.29 us, sparse update 0.030 us):
+  BLOOM-1B1      (K= 81 launches, U=6 types, ~5.4 ms/tok): per-type =   33.6 us (0.62% CPU) | per-launch =  119.5 us (2.21% CPU)
+  Qwen2-0.5B     (K=121 launches, U=6 types, ~3.6 ms/tok): per-type =   34.8 us (0.97% CPU) | per-launch =  166.5 us (4.62% CPU)
+  DeepSeek-1.5B  (K=140 launches, U=5 types, ~9.3 ms/tok): per-type =   34.2 us (0.37% CPU) | per-launch =  188.8 us (2.03% CPU)
+--- run 3
+POLARIS C++ Microbenchmark (F=33, N_CFG=405, trials=5000, sink=3078960)
+  Persistent state (A[2] + b[2])      : 17952 bytes (17.53 KB)
+  Working state (+ mean + L_A)        : 35904 bytes (35.06 KB)
+  choose_kernel (17-exp, L_cov full)  : median = 1.621 us, p99 = 1.871 us
+  choose_kernel_fast (17-exp, 18 rows): median = 1.143 us, p99 = 1.354 us
+  choose_kernel_chol (LA^T solve)     : median = 2.348 us, p99 = 2.613 us
+  update_kernel (sparse 6-nnz)        : median = 0.030 us, p99 = 0.035 us
+  update_kernel (dense 33x33)         : median = 0.252 us, p99 = 0.269 us
+  end_decode (inv + 2nd chol)         : median = 24.264 us, p99 = 26.063 us
+  end_decode_fast (chol-only)         : median = 8.702 us, p99 = 9.939 us
+
+Full-token CPU time [chol-solve choose + chol-only refresh] (choose 2.35 us, refresh 8.70 us, sparse update 0.030 us):
+  BLOOM-1B1      (K= 81 launches, U=6 types, ~5.4 ms/tok): per-type =   25.2 us (0.47% CPU) | per-launch =  201.3 us (3.73% CPU)
+  Qwen2-0.5B     (K=121 launches, U=6 types, ~3.6 ms/tok): per-type =   26.4 us (0.73% CPU) | per-launch =  296.4 us (8.23% CPU)
+  DeepSeek-1.5B  (K=140 launches, U=5 types, ~9.3 ms/tok): per-type =   24.6 us (0.26% CPU) | per-launch =  341.6 us (3.67% CPU)
+
+Full-token CPU time [L_cov choose (fast) + inverse refresh] (choose 1.14 us, refresh 24.26 us, sparse update 0.030 us):
+  BLOOM-1B1      (K= 81 launches, U=6 types, ~5.4 ms/tok): per-type =   33.6 us (0.62% CPU) | per-launch =  119.3 us (2.21% CPU)
+  Qwen2-0.5B     (K=121 launches, U=6 types, ~3.6 ms/tok): per-type =   34.8 us (0.97% CPU) | per-launch =  166.2 us (4.62% CPU)
+  DeepSeek-1.5B  (K=140 launches, U=5 types, ~9.3 ms/tok): per-type =   34.2 us (0.37% CPU) | per-launch =  188.5 us (2.03% CPU)
+--- run 4
+POLARIS C++ Microbenchmark (F=33, N_CFG=405, trials=5000, sink=3078960)
+  Persistent state (A[2] + b[2])      : 17952 bytes (17.53 KB)
+  Working state (+ mean + L_A)        : 35904 bytes (35.06 KB)
+  choose_kernel (17-exp, L_cov full)  : median = 1.619 us, p99 = 1.860 us
+  choose_kernel_fast (17-exp, 18 rows): median = 1.146 us, p99 = 1.344 us
+  choose_kernel_chol (LA^T solve)     : median = 2.344 us, p99 = 2.600 us
+  update_kernel (sparse 6-nnz)        : median = 0.030 us, p99 = 0.045 us
+  update_kernel (dense 33x33)         : median = 0.263 us, p99 = 0.289 us
+  end_decode (inv + 2nd chol)         : median = 24.292 us, p99 = 26.217 us
+  end_decode_fast (chol-only)         : median = 8.697 us, p99 = 9.708 us
+
+Full-token CPU time [chol-solve choose + chol-only refresh] (choose 2.34 us, refresh 8.70 us, sparse update 0.030 us):
+  BLOOM-1B1      (K= 81 launches, U=6 types, ~5.4 ms/tok): per-type =   25.2 us (0.47% CPU) | per-launch =  201.0 us (3.72% CPU)
+  Qwen2-0.5B     (K=121 launches, U=6 types, ~3.6 ms/tok): per-type =   26.4 us (0.73% CPU) | per-launch =  296.0 us (8.22% CPU)
+  DeepSeek-1.5B  (K=140 launches, U=5 types, ~9.3 ms/tok): per-type =   24.6 us (0.26% CPU) | per-launch =  341.1 us (3.67% CPU)
+
+Full-token CPU time [L_cov choose (fast) + inverse refresh] (choose 1.15 us, refresh 24.29 us, sparse update 0.030 us):
+  BLOOM-1B1      (K= 81 launches, U=6 types, ~5.4 ms/tok): per-type =   33.6 us (0.62% CPU) | per-launch =  119.5 us (2.21% CPU)
+  Qwen2-0.5B     (K=121 launches, U=6 types, ~3.6 ms/tok): per-type =   34.8 us (0.97% CPU) | per-launch =  166.6 us (4.63% CPU)
+  DeepSeek-1.5B  (K=140 launches, U=5 types, ~9.3 ms/tok): per-type =   34.2 us (0.37% CPU) | per-launch =  188.9 us (2.03% CPU)
+--- run 5
+POLARIS C++ Microbenchmark (F=33, N_CFG=405, trials=5000, sink=3078960)
+  Persistent state (A[2] + b[2])      : 17952 bytes (17.53 KB)
+  Working state (+ mean + L_A)        : 35904 bytes (35.06 KB)
+  choose_kernel (17-exp, L_cov full)  : median = 1.620 us, p99 = 1.860 us
+  choose_kernel_fast (17-exp, 18 rows): median = 1.143 us, p99 = 1.339 us
+  choose_kernel_chol (LA^T solve)     : median = 2.348 us, p99 = 2.588 us
+  update_kernel (sparse 6-nnz)        : median = 0.030 us, p99 = 0.036 us
+  update_kernel (dense 33x33)         : median = 0.240 us, p99 = 0.265 us
+  end_decode (inv + 2nd chol)         : median = 24.294 us, p99 = 26.127 us
+  end_decode_fast (chol-only)         : median = 8.704 us, p99 = 9.888 us
+
+Full-token CPU time [chol-solve choose + chol-only refresh] (choose 2.35 us, refresh 8.70 us, sparse update 0.030 us):
+  BLOOM-1B1      (K= 81 launches, U=6 types, ~5.4 ms/tok): per-type =   25.2 us (0.47% CPU) | per-launch =  201.3 us (3.73% CPU)
+  Qwen2-0.5B     (K=121 launches, U=6 types, ~3.6 ms/tok): per-type =   26.4 us (0.73% CPU) | per-launch =  296.4 us (8.23% CPU)
+  DeepSeek-1.5B  (K=140 launches, U=5 types, ~9.3 ms/tok): per-type =   24.6 us (0.26% CPU) | per-launch =  341.6 us (3.67% CPU)
+
+Full-token CPU time [L_cov choose (fast) + inverse refresh] (choose 1.14 us, refresh 24.29 us, sparse update 0.030 us):
+  BLOOM-1B1      (K= 81 launches, U=6 types, ~5.4 ms/tok): per-type =   33.6 us (0.62% CPU) | per-launch =  119.3 us (2.21% CPU)
+  Qwen2-0.5B     (K=121 launches, U=6 types, ~3.6 ms/tok): per-type =   34.8 us (0.97% CPU) | per-launch =  166.2 us (4.62% CPU)
+  DeepSeek-1.5B  (K=140 launches, U=5 types, ~9.3 ms/tok): per-type =   34.2 us (0.37% CPU) | per-launch =  188.5 us (2.03% CPU)
