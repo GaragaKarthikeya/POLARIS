@@ -16,7 +16,7 @@ B = 2.0
 HEAD = 40
 sty = {m: (ps.LLM_COLORS[m], ls) for m, ls in (('bloom', '-'), ('deepseek', '--'), ('qwen2', '-.'))}
 
-fig, ax = plt.subplots(2, 2, figsize=(ps.DCOL, 1.62), sharex='col', sharey='row',
+fig, ax = plt.subplots(2, 2, figsize=(ps.DCOL, 1.50), sharex='col', sharey='row',
                        gridspec_kw={'width_ratios': [3.1, 1.0], 'height_ratios': [1.25, 1.0], 'wspace': 0.05})
 (a, ra), (b, rb) = ax
 ss_all, bounds, p95, gains = [], None, [], []
@@ -90,7 +90,7 @@ h_, l_ = a.get_legend_handles_labels()
 a.legend(h_, l_, loc='lower left', ncol=4, fontsize=6.0, handlelength=1.8, columnspacing=0.9,
          borderaxespad=0.25, frameon=True, framealpha=0.9, edgecolor='none')
 
-fig.tight_layout(pad=0.25, h_pad=0.30, w_pad=0.4)
+fig.subplots_adjust(left=0.068, right=0.995, top=0.895, bottom=0.23, wspace=0.05, hspace=0.24)
 fig.align_ylabels([a, b])
 os.makedirs(os.path.join(HERE, 'out'), exist_ok=True)
 for ext in ('pdf', 'png'):
