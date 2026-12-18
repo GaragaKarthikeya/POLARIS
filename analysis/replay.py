@@ -25,6 +25,11 @@ ap.add_argument('--seeds', type=int, default=10)
 ap.add_argument('--budget', type=float, default=0.02)
 ap.add_argument('--mode', default='ts')
 ap.add_argument('--agent-kw', default='', help="extra Agent kwargs 'k=v,...'")
+ap.add_argument('--usage', type=int, default=0, help='usage trace: number of app sessions (random order, no repeat)')
+ap.add_argument('--dwell-s', type=float, default=72.0, help='mean session length in seconds (lognormal)')
+ap.add_argument('--dwell-sigma', type=float, default=1.0, help='lognormal shape of the session length')
+ap.add_argument('--apps', default='10,22,30,40,51,60,pa0,pa1,pa2,sp70,sp71,sp72')
+ap.add_argument('--trace-seed', type=int, default=0)
 ap.add_argument('--out', default='')
 a = ap.parse_args()
 from sweepdata import Sweep
@@ -64,7 +69,24 @@ def run(args):
 
 if __name__ == '__main__':
     os.environ.setdefault('OMP_NUM_THREADS', '1')
-    if a.schedule:
+    if a.usage:
+        # a phone user's app sessions: random order, lognormal length (mean dwell_s), converted to decode steps with
+        # the step time of the application's Per-App Oracle setting
+        apps = a.apps.split(',')
+        rng = np.random.default_rng(a.trace_seed)
+        step_ms = {}
+        for t in apps:
+            st_ = {c: expected(t, {k: c for k in KERNELS}) for c in CONFIGS if c in D[t]}
+            eb = max(100 * a.budget, min(v[1] for v in st_.values()))
+            step_ms[t] = 1000 / max(v[0] for v in st_.values() if v[1] <= eb)
+        schedule, prev = [], None
+        mu_ln = np.log(a.dwell_s) - a.dwell_sigma ** 2 / 2
+        for _ in range(a.usage):
+            t = rng.choice([x for x in apps if x != prev]); prev = t
+            n = max(1, int(round(rng.lognormal(mu_ln, a.dwell_sigma) * 1000 / step_ms[t])))
+            schedule += [str(t)] * n
+        print('usage trace:', len(schedule), 'steps;', {t: round(v, 2) for t, v in step_ms.items()}, 'ms/step')
+    elif a.schedule:
         apps = a.schedule.split(',')
         schedule = [t for _ in range(a.rounds) for t in apps for _ in range(a.slice)]
     else:
@@ -73,7 +95,7 @@ if __name__ == '__main__':
         R = p.map(run, [(schedule, s) for s in range(1, a.seeds + 1)])
     static = {t: {c: expected(t, {k: c for k in KERNELS}) for c in CONFIGS if c in D[t]} for t in set(schedule)}
     res = dict(model=a.model, schedule=schedule, budget=a.budget, mode=a.mode,
-               thp=[[x[0] for x in r] for r in R], slow=[[x[1] for x in r] for r in R], believed=[[x[2] for x in r] for r in R],
+               thp=[[x[0] for x in r] for r in R], slow=[[x[1] for x in r] for r in R], believed=[] if a.usage else [[x[2] for x in r] for r in R],
                static={t: {c: v for c, v in s.items()} for t, s in static.items()})
     out = a.out or os.path.join(HERE, '..', 'data', 'replay', f'{a.model}_{a.mode}_{a.app or "switch"}_{a.budget:g}.json')
     json.dump(res, open(out, 'w'))
