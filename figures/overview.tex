@@ -29,57 +29,69 @@
 \begin{document}
 \begin{tikzpicture}[x=1cm, y=1cm]
 
+%% Convention: green = POLARIS sets (arrows point down, host -> hardware);
+%%             navy  = measurement (arrows point up, hardware -> host); badges 1-4 = Sec. III steps.
+\tikzset{
+  ctl/.style={->, polc!80!black, line width=0.75pt},
+  meas/.style={->, navyc, line width=0.75pt},
+  ctltxt/.style={lbl, text=polc!70!black, font=\fontsize{5.9}{6.6}\selectfont},
+  meastxt/.style={lbl, text=navyc, font=\fontsize{5.9}{6.6}\selectfont},
+  hd/.style={anchor=north west, font=\fontsize{6.6}{7.5}\selectfont\bfseries},
+  ibox/.style={box, minimum width=1.50cm, minimum height=0.50cm, inner sep=1pt, font=\fontsize{6.0}{6.8}\selectfont},
+}
+
 %% =====================================================================
-%% (a) POLARIS software control loop around COSM
+%% (a) Control loop
 %% =====================================================================
-\node[ptitle] at (0, 0.10) {\textbf{(a)} Software control loop around COSM (closed per kernel type)};
+\node[ptitle] at (0, 0.10) {\textbf{(a)} Control loop};
 
-% Host / Application processor
-\node[frame, minimum width=8.65cm, minimum height=1.78cm] at (0,0) {};
-\node[anchor=north west, font=\fontsize{6.6}{7.5}\selectfont\bfseries] at (0.10,-0.04) {Host Application Processor (software only)};
+\node[frame, minimum width=8.65cm, minimum height=1.95cm] at (0,0) {};
+\node[hd] at (0.10,-0.04) {Host processor};
 
-\node[hostbox, minimum width=1.82cm, minimum height=1.22cm] (cpu) at (0.14,-0.44) {};
-\node[anchor=north, font=\fontsize{6.2}{7}\selectfont\bfseries] at (1.05,-0.47) {CPU Cores};
-\node[box, fill=hostc!55, minimum width=0.72cm, minimum height=0.32cm, font=\fontsize{6.2}{7}\selectfont] (appa) at (0.24,-0.82) {App A};
-\node[box, fill=hostc!18, minimum width=0.72cm, minimum height=0.32cm, font=\fontsize{6.2}{7}\selectfont] (appb) at (1.14,-0.82) {App B};
-\draw[->, line width=0.45pt] (appa.east) -- (appb.west);
-\node[lbl, anchor=north, align=center] at (1.05,-1.18) {OS switch /\\2-core co-run};
+\node[hostbox, minimum width=1.55cm, minimum height=1.38cm] at (0.14,-0.40) {};
+\node[anchor=north, font=\fontsize{6.2}{7}\selectfont\bfseries] at (0.915,-0.46) {CPU cores};
+\node[box, fill=hostc!55, minimum width=1.20cm, minimum height=0.32cm, font=\fontsize{6.0}{7}\selectfont] at (0.315,-0.84) {App A};
+\node[box, fill=hostc!18, minimum width=1.20cm, minimum height=0.32cm, font=\fontsize{6.0}{7}\selectfont] at (0.315,-1.26) {App B};
 
-\node[polbox, line width=0.85pt, minimum width=6.42cm, minimum height=1.22cm] (pol) at (2.10,-0.44) {};
-\node[anchor=north, font=\fontsize{6.5}{7.2}\selectfont\bfseries, text=polc!75!black] at (5.31,-0.46) {PIM Runtime + POLARIS Agent \textnormal{\fontsize{6.2}{7}\selectfont (17.5\,KB per application)}};
+\node[pimbox, minimum width=1.72cm, minimum height=1.38cm] (rt) at (1.80,-0.40) {};
+\node[anchor=north, font=\fontsize{6.2}{7}\selectfont\bfseries] at (2.66,-0.46) {PIM runtime};
 
-\node[box, minimum width=1.94cm, minimum height=0.58cm, font=\fontsize{6.0}{7}\selectfont] (sel) at (2.24,-0.92) {Select $\theta_k$ via\\Thompson sampling};
-\node[box, minimum width=1.78cm, minimum height=0.58cm, font=\fontsize{6.0}{7}\selectfont] (mod) at (4.42,-0.92) {Per-app / mix model\\of $\log\ell$ and $s_i$};
-\node[box, minimum width=1.78cm, minimum height=0.58cm, font=\fontsize{6.0}{7}\selectfont] (upd) at (6.46,-0.92) {Sparse update\\\& dual $\mu$ / $m_i$};
+\node[polbox, line width=0.85pt, minimum width=4.88cm, minimum height=1.38cm] at (3.63,-0.40) {};
+\node[anchor=north, font=\fontsize{6.4}{7.2}\selectfont\bfseries, text=polc!75!black] at (6.07,-0.44) {POLARIS};
+\node[ibox] (sel) at (3.72,-0.80) {Choose $\theta_k$};
+\node[ibox] (mod) at (5.32,-0.80) {Models of $\ell$, $s$};
+\node[ibox] (upd) at (6.92,-0.80) {Update $\mu$};
 \draw[->, line width=0.55pt] (mod.west) -- (sel.east);
 \draw[->, line width=0.55pt] (upd.west) -- (mod.east);
-\node[stepnum] at ($(sel.north east)+(-0.04,0.06)$) {1};
-\node[stepnum] at ($(upd.north east)+(-0.04,0.06)$) {4};
+\node[stepnum] at ($(sel.north west)+(0.02,0.02)$) {1};
+\node[stepnum] at ($(upd.north west)+(0.02,0.02)$) {4};
+\draw[ctl] (sel.west) -- (3.52,-1.05);
 
-% memory controller (COSM), grouped into bank and DQ-bus controls
-\node[ctrlbox, minimum width=8.65cm, minimum height=1.20cm] at (0,-2.42) {};
-\node[anchor=south west, font=\fontsize{6.6}{7.5}\selectfont\bfseries] at (0.10,-3.60) {COSM Memory Controller (unchanged hardware scheduling logic)};
+%% COSM memory controller
+\node[ctrlbox, minimum width=8.65cm, minimum height=1.22cm] at (0,-2.45) {};
+\node[anchor=south west, font=\fontsize{6.6}{7.5}\selectfont\bfseries] at (0.10,-3.66) {COSM memory controller};
+\node[hostbox, minimum width=1.10cm, minimum height=0.70cm, inner sep=0.6pt, font=\fontsize{5.7}{6.2}\selectfont] at (0.14,-2.55) {CPU\\queues};
+\node[pimbox, minimum width=2.10cm, minimum height=0.70cm, inner sep=0.6pt, font=\fontsize{5.7}{6.2}\selectfont] (regs) at (1.36,-2.55) {\textbf{Knob registers}\\{\color{navyc}\texttt{idle\_th}, \texttt{pred\_th}}\\{\color{navyc}\texttt{bus\_th}, \texttt{io\_int}}};
+\node[pimbox, minimum width=1.90cm, minimum height=0.70cm, inner sep=0.6pt, font=\fontsize{5.7}{6.2}\selectfont] (arb) at (3.84,-2.55) {\textbf{Arbiter}\\bank and DQ bus};
+\node[box, fill=white, minimum width=1.90cm, minimum height=0.70cm, inner sep=0.6pt, font=\fontsize{5.7}{6.2}\selectfont] (asm) at (5.84,-2.55) {\textbf{ASM counter}};
 
-\node[hostbox, minimum width=1.24cm, minimum height=0.66cm, font=\fontsize{5.8}{6.6}\selectfont] (cq) at (0.14,-2.54) {CPU Read/\\Write Queues};
-\node[pimbox, minimum width=2.66cm, minimum height=0.66cm, font=\fontsize{5.8}{6.6}\selectfont] (bankc) at (1.48,-2.54) {\textbf{Bank Controls}\\{\color{navyc}$n_{\mathrm{PTL}}$, \texttt{idle\_th}, \texttt{pred\_th}}};
-\node[pimbox, minimum width=1.96cm, minimum height=0.66cm, font=\fontsize{5.8}{6.6}\selectfont] (busc) at (4.24,-2.54) {\textbf{DQ-Bus Controls}\\{\color{navyc}\texttt{bus\_th}, \texttt{io\_int}}};
-\node[box, fill=white, minimum width=2.22cm, minimum height=0.66cm, font=\fontsize{5.8}{6.6}\selectfont] (mon) at (6.30,-2.54) {\textbf{Observers}\\Latency $\ell$, CPU $s_i$ (ASM)};
+%% step 2: runtime writes the registers and launches the kernel
+\draw[ctl] (2.20,-1.78) -- (2.20,-2.55);
+\draw[ctl] (3.20,-1.78) -- (3.20,-2.12) -- (4.40,-2.12) -- (4.40,-2.55);
+\node[stepnum] at (1.96,-2.16) {2};
+\node[ctltxt, anchor=west] at (2.24,-2.30) {MMIO};
+\node[ctltxt, anchor=west] at (4.44,-2.30) {launch $k$, $n_{\mathrm{PTL}}$};
 
-% Step (2) configure
-\draw[polc!80!black, line width=0.75pt] (3.20,-1.50) -- (3.20,-2.12);
-\draw[polc!80!black, line width=0.75pt] (2.81,-2.12) -- (5.22,-2.12);
-\draw[->, polc!80!black, line width=0.75pt] (2.81,-2.12) -- (2.81,-2.54);
-\draw[->, polc!80!black, line width=0.75pt] (5.22,-2.12) -- (5.22,-2.54);
-\fill[polc!80!black] (3.20,-2.12) circle (1.1pt);
-\node[stepnum] at (3.44,-1.94) {2};
-\node[lbl, anchor=west, text=polc!70!black] at (3.62,-1.94) {set $n_{\mathrm{PTL}}$ \& 4 MMIO regs ($<50$\,ns)};
+%% step 3: latency from the runtime, slowdown from ASM, into the update
+\draw[navyc, line width=0.75pt] (3.52,-1.62) -- (7.67,-1.62);
+\draw[navyc, line width=0.75pt] (6.79,-2.55) -- (6.79,-1.62);
+\fill[navyc] (6.79,-1.62) circle (1.1pt);
+\draw[meas] (7.67,-1.62) -- (7.67,-1.30);
+\node[meastxt, anchor=south] at (3.80,-1.62) {$\ell_k$};
+\node[meastxt, anchor=west] at (6.83,-2.30) {$s$};
+\node[stepnum] at (7.05,-2.10) {3};
 
-% Step (3) observe
-\draw[->, navyc, line width=0.75pt] (7.42,-2.54) -- (7.42,-1.50);
-\node[stepnum] at (7.66,-1.94) {3};
-\node[lbl, anchor=west, text=navyc] at (7.84,-1.94) {$\ell_k, s_i$};
-
-% LPDDR5-PIM DRAM
+%% LPDDR5-PIM
 \node[frame, fill=black!5, minimum width=8.65cm, minimum height=0.64cm] at (0,-4.00) {};
 \node[anchor=west, font=\fontsize{5.9}{6.7}\selectfont, align=left] at (0.10,-4.32) {\textbf{LPDDR5-PIM}\\2 ch $\times$ 2 ranks};
 \foreach \i in {0,...,11} {
@@ -88,59 +100,59 @@
 }
 \node[lbl, anchor=west] at (7.14,-4.22) {DRAM bank};
 \node[lbl, anchor=west, text=pimc] at (7.14,-4.45) {\textbf{PIM MAC}};
-\draw[<->, line width=0.7pt] (4.32,-3.62) -- (4.32,-4.00);
-\node[lbl, anchor=west] at (4.42,-3.81) {Host \& PIM share every bank and DQ bus};
+\draw[<->, line width=0.7pt] (4.32,-3.68) -- (4.32,-4.00);
+\node[lbl, anchor=west] at (4.42,-3.84) {DQ bus};
 
 %% =====================================================================
-%% (b) Barrier-decoupled per-kernel tuning vs fixed & interval baselines
+%% (b) One decode step
 %% =====================================================================
 \begin{scope}[xshift=9.25cm]
-  \node[ptitle] at (0, 0.10) {\textbf{(b)} Barrier-decoupled kernels ($\gamma{=}0$) vs.\ static \& interval tuning};
+  \node[ptitle] at (0, 0.10) {\textbf{(b)} One decode step};
   \node[frame, fill=white, minimum width=8.55cm, minimum height=4.64cm] at (0,0) {};
 
-  % Row labels
-  \foreach \yy/\t in {-0.92/\textbf{COSM}\\static, -1.86/\textbf{POLARIS}\\per-kernel, -3.02/Fixed\\intervals, -4.00/Host\\CPU}
-    \node[anchor=east, font=\fontsize{6.0}{6.8}\selectfont, align=right] at (1.16,\yy) {\t};
+  \foreach \yy/\t in {-1.00/COSM, -2.02/POLARIS, -3.02/Fixed\\intervals, -3.94/Host\\CPU}
+    \node[anchor=east, font=\fontsize{6.0}{6.8}\selectfont\bfseries, align=right] at (1.16,\yy) {\t};
 
-  % Decode-step braces
-  \draw[decorate, decoration={brace, amplitude=3pt}, line width=0.5pt] (1.28,-0.44) -- (5.38,-0.44)
-       node[midway, above=2pt, font=\fontsize{6.0}{6.8}\selectfont] {Decode step $t$: layer kernels ($\times L$), then \texttt{Out}};
-  \draw[decorate, decoration={brace, amplitude=3pt}, line width=0.5pt] (5.44,-0.44) -- (8.36,-0.44)
+  \draw[decorate, decoration={brace, amplitude=3pt}, line width=0.5pt] (1.28,-0.40) -- (6.80,-0.40)
+       node[midway, above=2pt, font=\fontsize{6.0}{6.8}\selectfont] {Step $t$};
+  \draw[decorate, decoration={brace, amplitude=3pt}, line width=0.5pt] (6.88,-0.40) -- (8.36,-0.40)
        node[midway, above=2pt, font=\fontsize{6.0}{6.8}\selectfont] {Step $t{+}1$};
+  \foreach \x/\t in {2.43/layer 1, 5.03/layer $L$, 7.57/layer 1}
+    \node[font=\fontsize{5.6}{6.2}\selectfont, text=black!70, inner sep=0] at (\x,-0.64) {\t};
 
-  % Shared kernel layout
-  \def\K{1.28/0.60/Gen/pimc!28, 1.88/0.54/Attn/polc!35, 2.42/0.60/Gate/pimc!45, 3.02/0.76/Down/pimc!28, 3.78/0.56/Up/pimc!45, 4.34/1.04/Out/navyc!25,
-         5.44/0.60/Gen/pimc!28, 6.04/0.54/Attn/polc!35, 6.58/0.60/Gate/pimc!45, 7.18/0.72/Down/pimc!28, 7.90/0.46/Up/pimc!45}
+  % x / width / name / fill / first launch of its kernel type in the step
+  \def\K{1.28/0.46/Gen/pimc!28/1, 1.74/0.46/Attn/polc!35/1, 2.20/0.46/Gate/pimc!45/1, 2.66/0.46/Down/pimc!18/1, 3.12/0.46/Up/pimc!58/1,
+         3.88/0.46/Gen/pimc!28/0, 4.34/0.46/Attn/polc!35/0, 4.80/0.46/Gate/pimc!45/0, 5.26/0.46/Down/pimc!18/0, 5.72/0.46/Up/pimc!58/0,
+         6.18/0.62/Out/navyc!25/1,
+         6.88/0.46/Gen/pimc!28/1, 7.34/0.46/Attn/polc!35/1, 7.80/0.46/Gate/pimc!45/1}
 
-  % Row 1: COSM static (hatched grey)
-  \foreach \x/\w/\n/\c in \K {
+  % COSM: one setting everywhere
+  \foreach \x/\w/\n/\c/\f in \K
     \node[draw=black, line width=0.45pt, fill=black!12, postaction={pattern={north east lines}, pattern color=black!45},
-          minimum width=\w cm, minimum height=0.42cm, anchor=west, inner sep=0, font=\fontsize{5.8}{6.5}\selectfont] at (\x,-0.92) {$\theta_0$};
-  }
-  \node[lbl, anchor=north west, text=black!75] at (1.28,-1.16) {One fixed $\theta_0 = (128, 0, 16, 12, 480)$ for every kernel and application};
+          minimum width=\w cm, minimum height=0.40cm, anchor=west, inner sep=0, font=\fontsize{5.6}{6.3}\selectfont] at (\x,-1.00) {$\theta_0$};
+  \node[font=\fontsize{7}{7}\selectfont] at (3.73,-1.00) {$\cdots$};
 
-  % Row 2: POLARIS per-kernel with host barriers
-  \foreach \x/\w/\n/\c in \K {
-    \node[draw=black, line width=0.5pt, fill=\c, minimum width=\w cm, minimum height=0.44cm, anchor=west, inner sep=0, font=\fontsize{5.8}{6.5}\selectfont\bfseries] at (\x,-1.86) {\n};
-    \draw[line width=0.9pt, black] (\x,-1.56) -- (\x,-2.16);
-    \draw[->, line width=0.5pt, polc!80!black] ($(\x,-1.86)+(\w/2-0.08,-0.50)$) -- ++(0,0.26);
-    \draw[->, line width=0.5pt, navyc] ($(\x,-1.86)+(\w/2+0.08,-0.24)$) -- ++(0,-0.26);
+  % POLARIS: set (green, down) at the first launch of a type; measure (navy, up) after every launch
+  \foreach \x/\w/\n/\c/\f in \K {
+    \node[draw=black, line width=0.5pt, fill=\c, minimum width=\w cm, minimum height=0.42cm, anchor=west, inner sep=0, font=\fontsize{4.4}{6}\selectfont\bfseries] at (\x,-2.02) {\n};
+    \draw[line width=0.9pt, black] (\x,-1.76) -- (\x,-2.28);
+    \ifnum\f=1 \draw[ctl, line width=0.6pt] (\x+0.10,-1.46) -- (\x+0.10,-1.80); \fi
+    \draw[meas, line width=0.6pt] (\x+\w-0.10,-1.80) -- (\x+\w-0.10,-1.46);
   }
-  \draw[line width=0.9pt, black] (5.38,-1.56) -- (5.38,-2.16);
-  \node[lbl, anchor=north west] at (1.28,-2.38)
-       {{\color{polc!75!black}$\uparrow$ set $\theta_k$ at barrier ($\gamma{=}0$)}\quad {\color{navyc}$\downarrow$ exact $(\ell_k, s_k)$ (2--13\% CV)}};
+  \draw[line width=0.9pt, black] (6.80,-1.76) -- (6.80,-2.28);
+  \node[font=\fontsize{7}{7}\selectfont] at (3.73,-2.02) {$\cdots$};
+  \node[ctltxt, anchor=west] at (1.28,-2.42) {$\downarrow$ set $\theta_k$};
+  \node[meastxt, anchor=west] at (2.40,-2.42) {$\uparrow$ measure $\ell, s$};
 
-  % Row 3: Misaligned fixed intervals
+  % fixed windows
   \draw[densely dashed, line width=0.55pt, redc] (1.28,-3.02) -- (8.36,-3.02);
-  \foreach \x in {1.28,2.30,3.32,4.34,5.36,6.38,7.40}
-    \draw[line width=0.7pt, redc] (\x,-2.88) -- (\x,-3.16);
-  \node[lbl, anchor=north west, text=redc] at (1.28,-3.20) {Fixed 4,000-cycle windows see bursty PIM progress (40--179\% CV, median 91\%)};
+  \foreach \i in {0,...,25}
+    \draw[line width=0.6pt, redc] ({1.40+\i*0.27},-2.92) -- ({1.40+\i*0.27},-3.12);
 
-  % Row 4: Host CPU + context switch
-  \node[draw=black, line width=0.5pt, fill=hostc!45, minimum width=3.12cm, minimum height=0.38cm, anchor=west, inner sep=0, font=\fontsize{6.2}{7}\selectfont] at (1.28,-4.00) {\textbf{App A} (\texttt{519.lbm})};
-  \node[draw=black, line width=0.5pt, fill=hostc!20, minimum width=3.96cm, minimum height=0.38cm, anchor=west, inner sep=0, font=\fontsize{6.2}{7}\selectfont] at (4.40,-4.00) {\textbf{App B} (\texttt{TM})};
-  \draw[line width=1.1pt, black] (4.40,-3.72) -- (4.40,-4.28);
-  \node[lbl, anchor=north] at (4.40,-4.28) {OS context switch $\rightarrow$ App B's saved model is reloaded};
+  % host CPU
+  \node[draw=black, line width=0.5pt, fill=hostc!45, minimum width=5.56cm, minimum height=0.38cm, anchor=west, inner sep=0, font=\fontsize{6.2}{7}\selectfont] at (1.28,-3.94) {App A};
+  \node[draw=black, line width=0.5pt, fill=hostc!20, minimum width=1.52cm, minimum height=0.38cm, anchor=west, inner sep=0, font=\fontsize{6.2}{7}\selectfont] at (6.84,-3.94) {App B};
+  \draw[line width=1.1pt, black] (6.84,-3.66) -- (6.84,-4.22);
 \end{scope}
 
 \end{tikzpicture}
