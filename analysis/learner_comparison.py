@@ -150,7 +150,7 @@ class FlexibleBayesBandit:
     multiplier; app_only uses one setting for all kernels of a decode step."""
     def __init__(self, kind='onehot', budget=0.02, seed=1, rho=0.6, mu0=5.0, eta=1.0,
                  fixed_mu=None, ts_scale=0.3, prior_sd=0.3, lat_noise=0.10, slow_noise=0.02,
-                 app_only=False, constraint='lagrange', explore='ts', eps=0.08):
+                 app_only=False, constraint='lagrange', explore='ts', eps=0.08, cap=0.25):
         self.kind = kind
         self.explore = explore      # 'ts' = Thompson sampling; 'eps' = eps-greedy on the posterior mean (control)
         self.eps = eps
@@ -163,6 +163,7 @@ class FlexibleBayesBandit:
         self.slow_noise = slow_noise
         self.app_only = app_only
         self.constraint = constraint
+        self.cap = cap              # Lagrangian: settings with posterior-mean slowdown above (1+cap)*b are excluded
         self.np_rng = np.random.default_rng(seed)
 
         if kind in ('onehot', 'ordinal'):
@@ -249,7 +250,12 @@ class FlexibleBayesBandit:
             idx = int(np.argmin(np.where(ok, lat, np.inf))) if ok.any() else int(np.argmin(slow_mean))
         else:
             cost = lat * (1.0 + m['mu'] * (slow - self.budget))
-            idx = int(np.argmin(cost))
+            if self.cap > 0:
+                slow_mean = self.X @ post[1][0][:self.Fc] + post[1][0][self.Fc + k]
+                ok = slow_mean <= (1.0 + self.cap) * self.budget
+                idx = int(np.argmin(np.where(ok, cost, np.inf))) if ok.any() else int(np.argmin(slow))
+            else:
+                idx = int(np.argmin(cost))
         cfg = CONFIGS[idx]
         if self.app_only:
             m['step_cfg'] = cfg
