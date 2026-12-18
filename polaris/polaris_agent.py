@@ -43,23 +43,18 @@ def split_ctx(ctx):
 class Agent:
     def __init__(self, budget=0.05, seed=1, mode='ts', start='128:16:12:480:0', pairwise=0, prior_sd=0.3,
                  lat_noise=0.10, slow_noise=0.02, eta=1.0, mu_max=100.0, eps=0.1, budget_in_pct=0,
-                 constraint='lagrange', margin_eta=0.25, ts_scale=0.3, mu0=5.0, fallback='mean', warmup=0, margin_mode='budget', bias_rate=0.3, cap=0.0):
+                 constraint='lagrange', margin_eta=0.25, ts_scale=0.3, mu0=5.0, cap=0.25):
         self.budget = float(budget) / (100.0 if int(budget_in_pct) else 1.0)
         self.mode, self.start = mode, start
         self.prior_sd, self.lat_noise, self.slow_noise = float(prior_sd), float(lat_noise), float(slow_noise)
         self.eta, self.mu_max, self.eps = float(eta), float(mu_max), float(eps)
-        # 'lagrange': minimise lat*(1+mu*(s-b)), mu by dual ascent (budget met on average)
-        # 'lagrange_mean': the same cost with the sampled latency and the posterior-mean slowdown
+        # 'lagrange': minimise lat*(1+mu*(s-b)), mu by dual ascent (budget met on average); settings whose
+        #             posterior-mean slowdown exceeds (1+cap)*b are never chosen, which bounds single-step spikes
         # 'ctsm'    : constrained Thompson sampling, feasible iff sampled s <= b - margin; the margin is adapted from
         #             the measured slowdown so that the long-run slowdown tracks b
         self.constraint, self.margin_eta = constraint, float(margin_eta)
-        self.fallback = fallback
-        # learning speed of 'ctsm_mean': the first `warmup` steps of an application constrain on the sampled slowdown;
-        # margin_mode 'budget' moves the margin by (measured - b), 'bias' tracks the model's error (measured - predicted)
-        self.warmup, self.margin_mode, self.bias_rate = int(warmup), margin_mode, float(bias_rate)
-        # 'lagrange' with cap > 0: settings whose posterior-mean slowdown exceeds b + cap are excluded (no large spikes)
-        self.cap = float(cap)
         self.ts_scale, self.mu0 = float(ts_scale), float(mu0)   # posterior-draw temperature; initial budget multiplier
+        self.cap = float(cap)   # spike cap: settings predicted above (1+cap)*b are excluded
         self.rng = random.Random(seed)
         self.np_rng = np.random.default_rng(seed)
         self.X = np.array([_cfg_features(c, bool(int(pairwise))) for c in CONFIGS])      # 405 x Fc
@@ -165,36 +160,28 @@ class Agent:
         lat, slow = self.predict(ctx, sample=True)              # Thompson sampling on the application's model
         if self.constraint in ('ctsm', 'ctsm_mean'):
             m = self._model(split_ctx(ctx)[0])
-            s_draw = slow
-            s_mean = self.predict(ctx, sample=False)[1] if self.constraint == 'ctsm_mean' else slow
-            if self.constraint == 'ctsm_mean' and m.get('steps', 0) >= self.warmup:   # explore on latency, constrain on the posterior mean
-                slow = s_mean
+            if self.constraint == 'ctsm_mean':              # explore on latency, constrain on the posterior mean
+                slow = self.predict(ctx, sample=False)[1]
             ok = slow <= self.budget - m['margin']
             if ok.any():
-                i = int(np.argmin(np.where(ok, lat, np.inf)))
-            else:
-                # no setting meets the budget: run at the lowest slowdown. 'sample' keeps drawing, so a wrong ranking
-                # of the lowest settings is corrected by measurement; 'mean' trusts the posterior mean
-                i = int(np.argmin(s_draw if self.fallback == 'sample' else slow))
-            m.setdefault('pred', {})[split_ctx(ctx)[1]] = float(s_mean[i])
-            return CONFIGS[i]
-        if self.constraint == 'lagrange_mean':                 # explore on latency only; price the posterior-mean slowdown
-            slow = self.predict(ctx, sample=False)[1]
-        cost = self.cost(lat, slow, mu)
-        if self.cap > 0:
-            s_mean = self.predict(ctx, sample=False)[1]
-            ok = s_mean <= self.budget + self.cap
-            if not ok.any():
-                return CONFIGS[int(np.argmin(slow))]
-            cost = np.where(ok, cost, np.inf)
-        return CONFIGS[int(np.argmin(cost))]
+                return CONFIGS[int(np.argmin(np.where(ok, lat, np.inf)))]
+            return CONFIGS[int(np.argmin(slow))]
+        return CONFIGS[self._capped_argmin(ctx, self.cost(lat, slow, mu), slow)]
+
+    def _capped_argmin(self, ctx, cost, slow):
+        """argmin of the Lagrangian cost over settings whose posterior-mean slowdown is at most (1+cap)*b; if there
+        is none, the setting with the lowest (sampled) slowdown."""
+        if self.cap <= 0:
+            return int(np.argmin(cost))
+        ok = self.predict(ctx, sample=False)[1] <= (1.0 + self.cap) * self.budget
+        return int(np.argmin(np.where(ok, cost, np.inf))) if ok.any() else int(np.argmin(slow))
 
     def best(self, ctx):
         lat, slow = self.predict(ctx, sample=False)
         if self.constraint in ('ctsm', 'ctsm_mean'):
             ok = slow <= self.budget - self._model(split_ctx(ctx)[0])['margin']
             return CONFIGS[int(np.argmin(np.where(ok, lat, np.inf)))] if ok.any() else CONFIGS[int(np.argmin(slow))]
-        return CONFIGS[int(np.argmin(self.cost(lat, slow, self.mu(ctx))))]
+        return CONFIGS[self._capped_argmin(ctx, self.cost(lat, slow, self.mu(ctx)), slow)]
 
     def update(self, ctx, cfg, lat, cpu_lat, weight):
         app, kernel = split_ctx(ctx)
@@ -214,7 +201,6 @@ class Agent:
         for j, x in enumerate(cfg.split(':')):
             f = self.fac.setdefault((ctx, j, x), [0, 0.0])
             f[0] += 1; f[1] += rel
-        m['dec_pred'] = m.get('dec_pred', 0.0) + weight * lat * m.get('pred', {}).get(kernel, 0.0)
         m['dec'][0] += weight * lat
         m['dec'][1] += weight * cpu_lat
 
@@ -225,11 +211,5 @@ class Agent:
             if m['dec'][0] > 0:
                 slow = 1 - m['dec'][1] / m['dec'][0]
                 m['mu'] = min(self.mu_max, max(0.0, m['mu'] + self.eta * (slow - self.budget) / self.budget))
-                if self.margin_mode == 'bias':      # margin = recent error of the model's slowdown prediction
-                    err = slow - m.get('dec_pred', 0.0) / m['dec'][0]
-                    m['margin'] = min(self.budget, max(-0.5 * self.budget, m['margin'] + self.bias_rate * (err - m['margin'])))
-                else:
-                    m['margin'] = min(self.budget, max(-0.5 * self.budget, m['margin'] + self.margin_eta * (slow - self.budget)))
-                m['steps'] = m.get('steps', 0) + 1
+                m['margin'] = min(self.budget, max(-0.5 * self.budget, m['margin'] + self.margin_eta * (slow - self.budget)))
             m['dec'] = [0.0, 0.0]
-            m['dec_pred'] = 0.0
