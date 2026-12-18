@@ -28,7 +28,7 @@ from sweepdata import Sweep, eff_budget, pick_single
 from workloads import MODEL_NAMES, NAMES, WORKLOADS, COSM_DEFAULT
 
 DATA_PATH = os.path.join(HERE, '..', 'data', 'sweep.json')
-OUT_PATH = os.path.join(HERE, '..', 'data', 'learner_comparison.json')
+OUT_PATH = os.environ.get('LEARNERS_OUT') or os.path.join(HERE, '..', 'data', 'learner_comparison.json')
 
 # ---------------------------------------------------------------------------
 # Numeric feature coordinates for the 5 knobs (normalized to [-1, 1])
