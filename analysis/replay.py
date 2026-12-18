@@ -107,7 +107,9 @@ if __name__ == '__main__':
             for i, j in zip(starts[:-1], starts[1:]):
                 e = EB[schedule[i]]; n = (j - i) // 100
                 row.append(dict(thp=float(th[i:j].mean()), slow=float(sl[i:j].mean()),
-                                over=int((sl[i:j] > e + 0.1).sum()),
+                                over=int((sl[i:j] > e + 0.1).sum()), p95=float(np.percentile(sl[i:j], 95)),
+                                extra_ms=float((np.clip(sl[i:j] - e, 0, None) / 100 * 1000 / th[i:j]).sum()),
+                                ms=float((1000 / th[i:j]).sum()),
                                 win100=float(sl[i:i + 100 * n].reshape(n, 100).mean(1).max()) if n else float(sl[i:j].mean()),
                                 head_thp=th[i:i + 40].round(3).tolist(), head_slow=sl[i:i + 40].round(4).tolist()))
             per.append(row)
