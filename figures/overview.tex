@@ -36,7 +36,7 @@
 
 % Host / Application processor
 \node[frame, minimum width=8.65cm, minimum height=1.78cm] at (0,0) {};
-\node[anchor=north west, font=\fontsize{6.6}{7.5}\selectfont\bfseries] at (0.10,-0.04) {Host Application Processor};
+\node[anchor=north, font=\fontsize{6.6}{7.5}\selectfont\bfseries] at (4.325,-0.04) {Host Application Processor};
 
 \node[hostbox, minimum width=1.82cm, minimum height=1.22cm] (cpu) at (0.14,-0.44) {};
 \node[anchor=north, font=\fontsize{6.2}{7}\selectfont\bfseries] at (1.05,-0.47) {CPU Cores};
@@ -58,7 +58,7 @@
 
 % memory controller (COSM), grouped into bank and DQ-bus controls
 \node[ctrlbox, minimum width=8.65cm, minimum height=1.20cm] at (0,-2.42) {};
-\node[anchor=south west, font=\fontsize{6.6}{7.5}\selectfont\bfseries] at (0.10,-3.60) {COSM Memory Controller};
+\node[anchor=south, font=\fontsize{6.6}{7.5}\selectfont\bfseries] at (4.325,-3.60) {COSM Memory Controller};
 
 \node[hostbox, minimum width=1.24cm, minimum height=0.66cm, font=\fontsize{5.8}{6.6}\selectfont] (cq) at (0.14,-2.54) {CPU Read/\\Write Queues};
 \node[pimbox, minimum width=2.66cm, minimum height=0.66cm, font=\fontsize{5.8}{6.6}\selectfont] (bankc) at (1.48,-2.54) {\textbf{Bank Controls}\\{\color{navyc}$n_{\mathrm{PTL}}$, \texttt{idle\_th}, \texttt{pred\_th}}};
