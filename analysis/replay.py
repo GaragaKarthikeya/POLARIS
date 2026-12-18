@@ -5,6 +5,7 @@ independent run, this reproduces what the simulator returns for the same decisio
 usage:
   python3 analysis/replay.py --app 10 --decodes 200 --seeds 10                 # one application
   python3 analysis/replay.py --schedule 10,22,51,sp70 --slice 40 --rounds 3    # OS switches applications
+  python3 analysis/replay.py --usage 30 --model qwen2                  # phone usage: 30 app sessions, mean 72 s
 Output: per-decode expected throughput (CPU-phase averaged) of the settings POLARIS chose, written as JSON."""
 import argparse, json, os, random, sys
 import multiprocessing as mp
@@ -94,6 +95,29 @@ if __name__ == '__main__':
     with mp.get_context('fork').Pool(min(a.seeds, os.cpu_count())) as p:
         R = p.map(run, [(schedule, s) for s in range(1, a.seeds + 1)])
     static = {t: {c: expected(t, {k: c for k in KERNELS}) for c in CONFIGS if c in D[t]} for t in set(schedule)}
+    if a.usage:
+        # compact output per session: the full trace is 10^5-10^6 steps. Per seed and session: mean throughput and
+        # slowdown, steps over the effective budget, the worst 100-step mean slowdown, and the first 40 steps.
+        EB = {t: max(100 * a.budget, min(v[1] for v in static[t].values())) for t in static}
+        starts = [i for i in range(len(schedule)) if i == 0 or schedule[i] != schedule[i - 1]] + [len(schedule)]
+        sess = [dict(app=schedule[i], start=i, steps=j - i, ms=step_ms[schedule[i]]) for i, j in zip(starts[:-1], starts[1:])]
+        per = []
+        for r in R:
+            th = np.array([x[0] for x in r]); sl = np.array([x[1] for x in r]); row = []
+            for i, j in zip(starts[:-1], starts[1:]):
+                e = EB[schedule[i]]; n = (j - i) // 100
+                row.append(dict(thp=float(th[i:j].mean()), slow=float(sl[i:j].mean()),
+                                over=int((sl[i:j] > e + 0.1).sum()),
+                                win100=float(sl[i:i + 100 * n].reshape(n, 100).mean(1).max()) if n else float(sl[i:j].mean()),
+                                head_thp=th[i:i + 40].round(3).tolist(), head_slow=sl[i:i + 40].round(4).tolist()))
+            per.append(row)
+        res = dict(model=a.model, budget=a.budget, mode=a.mode, agent_kw=a.agent_kw, dwell_s=a.dwell_s,
+                   dwell_sigma=a.dwell_sigma, trace_seed=a.trace_seed, sessions=sess, runs=per,
+                   static={t: {c: v for c, v in s.items()} for t, s in static.items()})
+        out = a.out or os.path.join(HERE, '..', 'data', 'replay', f'{a.model}_usage.json')
+        json.dump(res, open(out, 'w'))
+        print('wrote', out, f'({len(schedule)} steps, {len(sess)} sessions)')
+        sys.exit(0)
     res = dict(model=a.model, schedule=schedule, budget=a.budget, mode=a.mode,
                thp=[[x[0] for x in r] for r in R], slow=[[x[1] for x in r] for r in R], believed=[] if a.usage else [[x[2] for x in r] for r in R],
                static={t: {c: v for c, v in s.items()} for t, s in static.items()})
