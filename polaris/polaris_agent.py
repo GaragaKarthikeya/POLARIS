@@ -43,7 +43,7 @@ def split_ctx(ctx):
 class Agent:
     def __init__(self, budget=0.05, seed=1, mode='ts', start='128:16:12:480:0', pairwise=0, prior_sd=0.3,
                  lat_noise=0.10, slow_noise=0.02, eta=1.0, mu_max=100.0, eps=0.1, budget_in_pct=0,
-                 constraint='lagrange', margin_eta=0.25, ts_scale=0.3, mu0=5.0):
+                 constraint='lagrange', margin_eta=0.25, ts_scale=0.3, mu0=5.0, fallback='mean'):
         self.budget = float(budget) / (100.0 if int(budget_in_pct) else 1.0)
         self.mode, self.start = mode, start
         self.prior_sd, self.lat_noise, self.slow_noise = float(prior_sd), float(lat_noise), float(slow_noise)
@@ -53,6 +53,7 @@ class Agent:
         # 'ctsm'    : constrained Thompson sampling, feasible iff sampled s <= b - margin; the margin is adapted from
         #             the measured slowdown so that the long-run slowdown tracks b
         self.constraint, self.margin_eta = constraint, float(margin_eta)
+        self.fallback = fallback
         self.ts_scale, self.mu0 = float(ts_scale), float(mu0)   # posterior-draw temperature; initial budget multiplier
         self.rng = random.Random(seed)
         self.np_rng = np.random.default_rng(seed)
@@ -159,12 +160,15 @@ class Agent:
         lat, slow = self.predict(ctx, sample=True)              # Thompson sampling on the application's model
         if self.constraint in ('ctsm', 'ctsm_mean'):
             m = self._model(split_ctx(ctx)[0])
+            s_draw = slow
             if self.constraint == 'ctsm_mean':              # explore on latency, constrain on the posterior mean
                 slow = self.predict(ctx, sample=False)[1]
             ok = slow <= self.budget - m['margin']
             if ok.any():
                 return CONFIGS[int(np.argmin(np.where(ok, lat, np.inf)))]
-            return CONFIGS[int(np.argmin(slow))]
+            # no setting meets the budget: run at the lowest slowdown. 'sample' keeps drawing, so a wrong ranking of
+            # the lowest settings is corrected by measurement; 'mean' trusts the posterior mean
+            return CONFIGS[int(np.argmin(s_draw if self.fallback == 'sample' else slow))]
         if self.constraint == 'lagrange_mean':                 # explore on latency only; price the posterior-mean slowdown
             slow = self.predict(ctx, sample=False)[1]
         return CONFIGS[int(np.argmin(self.cost(lat, slow, mu)))]
