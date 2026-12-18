@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# All replay experiments of the paper: convergence for every (model, application), OS switching per model,
+# All replay experiments of the paper: convergence for every (model, application), OS switching per model (phone
+# usage trace, and the 15-step round-robin stress test),
 # and the ablations. Results go to data/replay/.  usage: bash analysis/replay_all.sh [parallel-jobs]
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -14,6 +15,7 @@ mkdir -p ../data/replay
   done; done
   for m in $MODELS; do
     echo "python3 replay.py --model $m --schedule $(echo $APPS | tr ' ' ',') --slice 15 --rounds 4 --seeds 10 --budget 0.02 --out ../data/replay/${m}_switch.json"
+    echo "python3 replay.py --model $m --usage 30 --seeds 10 --budget 0.02 --out ../data/replay/${m}_usage.json"
   done
   for mode in factored random; do
     echo "python3 replay.py --model bloom --app 10 --mode $mode --decodes 200 --seeds 10 --budget 0.02 --out ../data/replay/bloom_ablation_${mode}_10.json"
