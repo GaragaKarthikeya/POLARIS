@@ -18,7 +18,7 @@ online-sensing and window-noise experiments use. COSM's scheduling is not change
 
 | Path | Contents |
 |---|---|
-| `polaris/` | `polaris_agent.py`: the agent (Bayesian linear models over one-hot parameter features with per-kernel offsets, Thompson sampling, Lagrangian CPU budget). `workloads.py`: the three LLMs, twelve CPU applications, trace rotations and the 405-setting grid. `sweepdata.py`: loader for `data/sweep.json`. |
+| `polaris/` | `polaris_agent.py`: the agent (Bayesian linear models over one-hot parameter features with per-kernel offsets, Thompson sampling, Lagrangian CPU budget with a cap on single-step spikes: settings predicted above 1.25x the budget are never chosen). `workloads.py`: the three LLMs, twelve CPU applications, trace rotations and the 405-setting grid. `sweepdata.py`: loader for `data/sweep.json`. |
 | `harness/` | `simulator_polaris.patch`: turns COSM's `Simulator.py` into `Simulator_polaris.py`. `ramulator2_polaris.patch`: simulator extensions against COSM's artifact (online slowdown observer, multi-core CPU-only reference runs, per-window PIM log), all off by default. |
 | `simulation/` | Everything that runs the simulator (needs `COSM_ROOT`): setup, the 72,900-run sweep, live POLARIS runs, 2-core runs, online sensing, fixed-window reward noise. `cosm.py` configures and runs single PIM kernels for the last three. |
 | `analysis/` | Everything computed from `data/` without the simulator: replay of POLARIS, cost of a static setting, the learner comparison, POLARIS-MC, window-noise statistics, live vs. replay. |
@@ -37,11 +37,11 @@ minutes; all of them together take about 7 minutes on 16 cores.
 | Fig. 1(b): fixed-window reward noise | `python3 analysis/window_noise.py` | `data/window_noise/` |
 | Fig. 3: all 36 LLM/application pairs | `bash analysis/replay_all.sh 16`, then `python3 figures/fig_all.py` | `data/replay/` |
 | Fig. 4: learning from an empty model | `python3 figures/fig_converge.py` | `data/replay/*_converge_*.json` |
-| Fig. 5: OS switching across applications | `python3 figures/fig_switch.py` | `data/replay/*_switch.json` |
+| Fig. 5: phone usage trace (30 app sessions, mean 72 s) | `python3 figures/fig_switch.py` | `data/replay/*_usage.json` (round-robin stress test: `*_switch.json`) |
 | Table II: learners and ablations | `python3 analysis/learner_comparison.py` | `data/learner_comparison.json` |
 | Table III: 2 cores | `python3 analysis/two_core.py`<br>`python3 analysis/two_core_diagnostic.py` | `data/two_core_runs.json`, `data/two_core_summary.json`, `data/two_core_diagnostic.txt` |
-| Online sensing (ASM, MISE) | `python3 analysis/online_sensing.py` | `data/online_sensing.json` |
-| Live runs vs. replay | `python3 analysis/compare_live.py ...` (needs the live runs) | `data/live/` |
+| Online sensing (ASM, MISE) | `python3 analysis/online_sensing.py` | `data/online_sensing.json` (simulated before the spike cap; the result is the accuracy of the slowdown estimators, which the cap does not change) |
+| Live runs vs. replay | `python3 analysis/compare_live.py ...` (needs the live runs) | `data/live/` (simulated before the spike cap; it validates the replay, which every number above uses) |
 | Run time and memory | `bash benchmarks/run_timing.sh` | `benchmarks/timing.txt` |
 | Budget sweep (response to reviewers) | `python3 figures/fig_budget.py` | `data/sweep.json` |
 

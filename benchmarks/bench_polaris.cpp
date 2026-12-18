@@ -125,6 +125,7 @@ struct PolarisState {
     double mu = 5.0;
     double budget = 0.02;
     double ts_scale = 0.3;
+    double cap = 0.25;      // settings with posterior-mean slowdown above (1 + cap) * budget are excluded
 
     void init() {
         for (int m = 0; m < 2; ++m) {
@@ -187,16 +188,21 @@ struct PolarisState {
         double ew[FC];
         for (int i = 0; i < FC; ++i) ew[i] = std::exp(w[0][i]);
         const double bk_sl_off = 1.0 + mu * (w[1][FC + kern_idx] - budget);
-        int best_c = 0;
-        double best_cost = 1e300;
+        // spike cap on the posterior-mean slowdown; with no setting under it, the lowest sampled slowdown
+        const double cap_lim = (1.0 + cap) * budget - mean[1][FC + kern_idx];
+        int best_c = -1, low_c = 0;
+        double best_cost = 1e300, low_sl = 1e300;
         for (int c = 0; c < N_CFG; ++c) {
             const auto& ci = cfgs[c];
-            double lat_rel = ew[ci.idx[0]] * ew[ci.idx[1]] * ew[ci.idx[2]] * ew[ci.idx[3]] * ew[ci.idx[4]];
             double sl_sum  = w[1][ci.idx[0]] + w[1][ci.idx[1]] + w[1][ci.idx[2]] + w[1][ci.idx[3]] + w[1][ci.idx[4]];
+            if (sl_sum < low_sl) { low_sl = sl_sum; low_c = c; }
+            double mean_sl = mean[1][ci.idx[0]] + mean[1][ci.idx[1]] + mean[1][ci.idx[2]] + mean[1][ci.idx[3]] + mean[1][ci.idx[4]];
+            if (mean_sl > cap_lim) continue;
+            double lat_rel = ew[ci.idx[0]] * ew[ci.idx[1]] * ew[ci.idx[2]] * ew[ci.idx[3]] * ew[ci.idx[4]];
             double cost = lat_rel * (bk_sl_off + mu * sl_sum);
             if (cost < best_cost) { best_cost = cost; best_c = c; }
         }
-        return best_c;
+        return best_c >= 0 ? best_c : low_c;
     }
 
     // Samples only the 17 knob weights and the active kernel offset (18 rows of L_cov instead of 33).
@@ -227,16 +233,21 @@ struct PolarisState {
             w1_k = mean[1][krow] + ts_scale * s;
         }
         const double bk_sl_off = 1.0 + mu * (w1_k - budget);
-        int best_c = 0;
-        double best_cost = 1e300;
+        // spike cap on the posterior-mean slowdown; with no setting under it, the lowest sampled slowdown
+        const double cap_lim = (1.0 + cap) * budget - mean[1][krow];
+        int best_c = -1, low_c = 0;
+        double best_cost = 1e300, low_sl = 1e300;
         for (int c = 0; c < N_CFG; ++c) {
             const auto& ci = cfgs[c];
-            double lat_rel = ew[ci.idx[0]] * ew[ci.idx[1]] * ew[ci.idx[2]] * ew[ci.idx[3]] * ew[ci.idx[4]];
             double sl_sum  = w1[ci.idx[0]] + w1[ci.idx[1]] + w1[ci.idx[2]] + w1[ci.idx[3]] + w1[ci.idx[4]];
+            if (sl_sum < low_sl) { low_sl = sl_sum; low_c = c; }
+            double mean_sl = mean[1][ci.idx[0]] + mean[1][ci.idx[1]] + mean[1][ci.idx[2]] + mean[1][ci.idx[3]] + mean[1][ci.idx[4]];
+            if (mean_sl > cap_lim) continue;
+            double lat_rel = ew[ci.idx[0]] * ew[ci.idx[1]] * ew[ci.idx[2]] * ew[ci.idx[3]] * ew[ci.idx[4]];
             double cost = lat_rel * (bk_sl_off + mu * sl_sum);
             if (cost < best_cost) { best_cost = cost; best_c = c; }
         }
-        return best_c;
+        return best_c >= 0 ? best_c : low_c;
     }
 
     // Choice from the LA^T dw = z back solve (no matrix inverse).
@@ -256,16 +267,21 @@ struct PolarisState {
         double ew[FC];
         for (int i = 0; i < FC; ++i) ew[i] = std::exp(w[0][i]);
         const double bk_sl_off = 1.0 + mu * (w[1][FC + kern_idx] - budget);
-        int best_c = 0;
-        double best_cost = 1e300;
+        // spike cap on the posterior-mean slowdown; with no setting under it, the lowest sampled slowdown
+        const double cap_lim = (1.0 + cap) * budget - mean[1][FC + kern_idx];
+        int best_c = -1, low_c = 0;
+        double best_cost = 1e300, low_sl = 1e300;
         for (int c = 0; c < N_CFG; ++c) {
             const auto& ci = cfgs[c];
-            double lat_rel = ew[ci.idx[0]] * ew[ci.idx[1]] * ew[ci.idx[2]] * ew[ci.idx[3]] * ew[ci.idx[4]];
             double sl_sum  = w[1][ci.idx[0]] + w[1][ci.idx[1]] + w[1][ci.idx[2]] + w[1][ci.idx[3]] + w[1][ci.idx[4]];
+            if (sl_sum < low_sl) { low_sl = sl_sum; low_c = c; }
+            double mean_sl = mean[1][ci.idx[0]] + mean[1][ci.idx[1]] + mean[1][ci.idx[2]] + mean[1][ci.idx[3]] + mean[1][ci.idx[4]];
+            if (mean_sl > cap_lim) continue;
+            double lat_rel = ew[ci.idx[0]] * ew[ci.idx[1]] * ew[ci.idx[2]] * ew[ci.idx[3]] * ew[ci.idx[4]];
             double cost = lat_rel * (bk_sl_off + mu * sl_sum);
             if (cost < best_cost) { best_cost = cost; best_c = c; }
         }
-        return best_c;
+        return best_c >= 0 ? best_c : low_c;
     }
 
     void end_decode() {
