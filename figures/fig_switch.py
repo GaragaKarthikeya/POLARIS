@@ -80,11 +80,6 @@ ps.shade_budget(rb, B)
 rb.set_xlim(1, HEAD)
 rb.set_xticks([1, 10, 20, 30, 40])
 rb.set_xlabel('Decode step')
-ra.annotate('', xy=(31, 1.0), xytext=(31, ss_mean),
-            arrowprops=dict(arrowstyle='<->', color=ps.INK, lw=0.8), zorder=6)
-a.annotate('', xy=(22.6, 1.0), xytext=(22.6, ss_mean), arrowprops=dict(arrowstyle='<->', color=ps.INK, lw=0.9), zorder=6)
-a.text(22.9, (1.0 + ss_mean) / 2, f'+{100 * min(gains):.0f}–{100 * max(gains):.0f}% vs.\nStatic-Shared', ha='left', va='center', fontsize=5.8, fontweight='bold',
-       color=ps.INK, bbox=dict(facecolor='white', edgecolor=ps.INK, lw=0.45, pad=0.9), zorder=6)
 rb.text(39, 2.95, '95th percentile', ha='right', va='bottom', fontsize=5.6, color=ps.INK, zorder=6)
 h_, l_ = a.get_legend_handles_labels()
 a.legend(h_, l_, loc='lower left', ncol=4, fontsize=6.0, handlelength=1.8, columnspacing=0.9,
