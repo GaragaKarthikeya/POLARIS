@@ -37,7 +37,7 @@
 \begin{tikzpicture}[x=1cm, y=1cm]
 
 %% ---------------------------------------------------------------- at each bank
-\node[grp] at (0, 0.56) {At each bank (PIM computes; CPU reads open rows)};
+\node[grp] at (0, 0.56) {At each bank};
 \node[anchor=east, font=\fontsize{6.0}{6.8}\selectfont\itshape, text=black!70] at (\R, 0.56) {larger value favors};
 \draw[black!35, line width=0.4pt] (0, 0.45) -- (\R, 0.45);
 
@@ -67,7 +67,7 @@
 
 %% ---------------------------------------------------------------- on the shared DQ bus
 \begin{scope}[yshift=-2.68cm]
-\node[grp] at (0, 0.56) {On the shared DQ bus (PIM moves inputs/outputs; CPU reads data)};
+\node[grp] at (0, 0.56) {On the shared DQ bus};
 \draw[black!35, line width=0.4pt] (0, 0.45) -- (\R, 0.45);
 
 % bus_th: PIM I/O may start only if it delays the next CPU read by at most bus_th
