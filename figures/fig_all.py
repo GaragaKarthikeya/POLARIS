@@ -93,10 +93,6 @@ a.set_ylabel('Norm. PIM\nthroughput', labelpad=4, fontsize=6.4)
 q_lbm_idx = len(xs) - 4  # Qwen2 lbm bar
 q_lbm_x = xs[q_lbm_idx]
 q_lbm_y = vals['s'][q_lbm_idx]
-a.annotate('$-$32%', xy=(q_lbm_x, q_lbm_y + 0.02), xytext=(q_lbm_x, 1.24),
-           ha='center', va='center', fontsize=6.1, fontweight='bold', color=ps.INK,
-           bbox=dict(facecolor='white', edgecolor=ps.INK, lw=0.45, pad=0.9),
-           arrowprops=dict(arrowstyle='->', color=ps.INK, lw=0.65, shrinkA=0, shrinkB=1), zorder=6)
 
 h, l = a.get_legend_handles_labels()
 h.append(Line2D([], [], marker='x', ls='', color=ps.RED, markersize=4.2, mew=0.95))
@@ -114,10 +110,6 @@ b.set_xticklabels(labels, rotation=90, fontsize=5.8)
 
 # callout on the BLOOM geomean Static-Shared slowdown, placed over omnetpp/povray
 bl_gm_x = groups[0][2]
-b.annotate('Static-Shared uses\nhalf the budget', xy=(bl_gm_x, vals['cs'][12] + 0.08), xytext=(bl_gm_x - 2.3, 3.35),
-           ha='center', va='center', fontsize=5.6, fontweight='bold', color=ps.INK,
-           bbox=dict(facecolor='white', edgecolor=ps.INK, lw=0.45, pad=0.9),
-           arrowprops=dict(arrowstyle='->', color=ps.INK, lw=0.6, shrinkA=0, shrinkB=1), zorder=6)
 
 # near-zero slowdowns (e.g., 520.omnetpp) would otherwise look like missing bars
 for xi, cd_, cs_, cp_ in zip(xs, vals['cd'], vals['cs'], vals['cp']):
