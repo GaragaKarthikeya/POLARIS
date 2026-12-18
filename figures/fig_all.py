@@ -61,7 +61,7 @@ for m in models:
     vals['over'].append(False)
 xs = np.array(xs)
 
-fig, (a, b) = plt.subplots(2, 1, figsize=(ps.DCOL, 2.12), sharex=True, gridspec_kw={'height_ratios': [1.45, 1.0]})
+fig, (a, b) = plt.subplots(2, 1, figsize=(ps.DCOL, 2.02), sharex=True, gridspec_kw={'height_ratios': [1.45, 1.0]})
 w = 0.27
 
 # COSM-Default (///), Static-Shared (\\\), POLARIS (solid)
