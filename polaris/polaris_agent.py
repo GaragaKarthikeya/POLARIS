@@ -49,6 +49,7 @@ class Agent:
         self.prior_sd, self.lat_noise, self.slow_noise = float(prior_sd), float(lat_noise), float(slow_noise)
         self.eta, self.mu_max, self.eps = float(eta), float(mu_max), float(eps)
         # 'lagrange': minimise lat*(1+mu*(s-b)), mu by dual ascent (budget met on average)
+        # 'lagrange_mean': the same cost with the sampled latency and the posterior-mean slowdown
         # 'ctsm'    : constrained Thompson sampling, feasible iff sampled s <= b - margin; the margin is adapted from
         #             the measured slowdown so that the long-run slowdown tracks b
         self.constraint, self.margin_eta = constraint, float(margin_eta)
@@ -164,6 +165,8 @@ class Agent:
             if ok.any():
                 return CONFIGS[int(np.argmin(np.where(ok, lat, np.inf)))]
             return CONFIGS[int(np.argmin(slow))]
+        if self.constraint == 'lagrange_mean':                 # explore on latency only; price the posterior-mean slowdown
+            slow = self.predict(ctx, sample=False)[1]
         return CONFIGS[int(np.argmin(self.cost(lat, slow, mu)))]
 
     def best(self, ctx):
