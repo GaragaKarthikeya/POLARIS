@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.4.0
+
+Code and data for the paper as resubmitted.
+
+* The agent never chooses a setting whose posterior-mean slowdown exceeds 1.25 times the budget (spike cap).
+* Every replay, the learner comparison (Table II, Fig. 4) and the C++ timing are rerun with the spike cap
+  (26–28 µs of host time per token).
+* Fig. 5 replays a phone usage trace: 30 application sessions in random order with lognormal lengths
+  (mean 72 s), with per-session throughput, slowdown and 95th-percentile slowdown.
+* `analysis/observations.py` uses each application's effective budget, as Table II does.
+* `analysis/understand/`: scripts that explain the results (why no shared setting fits, knob effects, the
+  learning curve, feature families, the two-core sensitivity shift, ASM error).
+* Figs. 1 to 5 redrawn for the resubmitted paper.
+
 ## v1.3.0
 
 Code and data for the revised paper.

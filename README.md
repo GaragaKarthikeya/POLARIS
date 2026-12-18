@@ -21,7 +21,7 @@ online-sensing and window-noise experiments use. COSM's scheduling is not change
 | `polaris/` | `polaris_agent.py`: the agent (Bayesian linear models over one-hot parameter features with per-kernel offsets, Thompson sampling, Lagrangian CPU budget with a cap on single-step spikes: settings predicted above 1.25x the budget are never chosen). `workloads.py`: the three LLMs, twelve CPU applications, trace rotations and the 405-setting grid. `sweepdata.py`: loader for `data/sweep.json`. |
 | `harness/` | `simulator_polaris.patch`: turns COSM's `Simulator.py` into `Simulator_polaris.py`. `ramulator2_polaris.patch`: simulator extensions against COSM's artifact (online slowdown observer, multi-core CPU-only reference runs, per-window PIM log), all off by default. |
 | `simulation/` | Everything that runs the simulator (needs `COSM_ROOT`): setup, the 72,900-run sweep, live POLARIS runs, 2-core runs, online sensing, fixed-window reward noise. `cosm.py` configures and runs single PIM kernels for the last three. |
-| `analysis/` | Everything computed from `data/` without the simulator: replay of POLARIS, cost of a static setting, the learner comparison, POLARIS-MC, window-noise statistics, live vs. replay. |
+| `analysis/` | Everything computed from `data/` without the simulator: replay of POLARIS, cost of a static setting, the learner comparison, POLARIS-MC, window-noise statistics, live vs. replay. `analysis/understand/`: scripts that explain the results. |
 | `figures/` | Plot scripts (output in `figures/out/`) and the TikZ sources of Figs. 1 and 2. |
 | `benchmarks/` | C++ timing of POLARIS's decision path and the measured output. |
 | `data/` | All results the paper reports (see below). |
@@ -94,7 +94,7 @@ Department of Electronics and Communication Engineering, International Institute
 
 If you use this artifact, please cite it as:
 
-> K. Garaga and M. Rao, "POLARIS: Per-Kernel Online Tuning of Concurrent PIM/CPU Memory Controllers on Mobile Devices (artifact)," Zenodo, 2026. doi:10.5281/zenodo.23093490 (all versions; v1.3.0: doi:10.5281/zenodo.25328785)
+> K. Garaga and M. Rao, "POLARIS: Per-Kernel Online Tuning of Concurrent PIM/CPU Memory Controllers on Mobile Devices (artifact)," Zenodo, 2026. doi:10.5281/zenodo.23093490 (all versions)
 
 GitHub's "Cite this repository" button (from `CITATION.cff`) gives the same reference in BibTeX and APA.
 
