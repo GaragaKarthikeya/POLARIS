@@ -19,7 +19,7 @@ sty = {m: (ps.LLM_COLORS[m], ls) for m, ls in (('bloom', '-'), ('deepseek', '--'
 fig, ax = plt.subplots(2, 2, figsize=(ps.DCOL, 1.62), sharex='col', sharey='row',
                        gridspec_kw={'width_ratios': [3.1, 1.0], 'height_ratios': [1.25, 1.0], 'wspace': 0.05})
 (a, ra), (b, rb) = ax
-ss_all, bounds, p95 = [], None, []
+ss_all, bounds, p95, gains = [], None, [], []
 for m in ('bloom', 'deepseek', 'qwen2'):
     f = os.path.join(DIR, f'{m}_usage.json')
     if not os.path.exists(f):
@@ -40,6 +40,7 @@ for m in ('bloom', 'deepseek', 'qwen2'):
     R = d['runs']
     q = np.array([[r[i]['thp'] / S[s_['app']][best[s_['app']]][0] for i, s_ in enumerate(sess)] for r in R]).mean(0)
     sl = np.array([[r[i]['slow'] for i in range(len(sess))] for r in R]).mean(0)
+    gains.append(float(np.average(q, weights=w)) / ss_all[-1] - 1)
     c, ls = sty[m]
     a.stairs(q, t0, color=c, ls=ls, lw=1.0, label=MODEL_NAMES[m], zorder=4, baseline=None)
     b.stairs(sl, t0, color=c, ls=ls, lw=1.0, zorder=4, baseline=None)
@@ -82,11 +83,9 @@ rb.set_xlabel('Decode step')
 ra.annotate('', xy=(31, 1.0), xytext=(31, ss_mean),
             arrowprops=dict(arrowstyle='<->', color=ps.INK, lw=0.8), zorder=6)
 a.annotate('', xy=(22.6, 1.0), xytext=(22.6, ss_mean), arrowprops=dict(arrowstyle='<->', color=ps.INK, lw=0.9), zorder=6)
-a.text(22.9, (1.0 + ss_mean) / 2, '+10–14% vs.\nStatic-Shared', ha='left', va='center', fontsize=5.8, fontweight='bold',
+a.text(22.9, (1.0 + ss_mean) / 2, f'+{100 * min(gains):.0f}–{100 * max(gains):.0f}% vs.\nStatic-Shared', ha='left', va='center', fontsize=5.8, fontweight='bold',
        color=ps.INK, bbox=dict(facecolor='white', edgecolor=ps.INK, lw=0.45, pad=0.9), zorder=6)
-k95 = int(np.argmax(np.max(p95, 0)))
-rb.annotate('95th pct.', xy=(k95 + 1, float(np.max(p95, 0)[k95])), xytext=(14, 3.55), fontsize=5.6, color=ps.INK,
-            ha='left', va='center', arrowprops=dict(arrowstyle='-', color=ps.INK, lw=0.5), zorder=6)
+rb.text(39, 2.95, '95th percentile', ha='right', va='bottom', fontsize=5.6, color=ps.INK, zorder=6)
 h_, l_ = a.get_legend_handles_labels()
 a.legend(h_, l_, loc='lower left', ncol=4, fontsize=6.0, handlelength=1.8, columnspacing=0.9,
          borderaxespad=0.25, frameon=True, framealpha=0.9, edgecolor='none')

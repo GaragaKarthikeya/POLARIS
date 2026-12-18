@@ -42,10 +42,10 @@ for m in ('bloom', 'deepseek', 'qwen2'):
 for ax in (a, b):
     ax.set_xscale('log')
     ax.set_xlim(1, 200)
-    ax.axvline(5, color=ps.DARK, lw=0.65, ls=':', zorder=2)
+    ax.axvline(7, color=ps.DARK, lw=0.65, ls=':', zorder=2)
 
 a.axhline(1.0, color='black', lw=0.7, ls='--', zorder=2)
-a.annotate('Reaches Per-App\nOracle at step 5\n(95.5% mean, steps 1-10)', xy=(5.1, 1.0), xytext=(15.0, 0.68),
+a.annotate('Within 5% of Per-App\nOracle from step 7\n(91.5% mean, steps 1-10)', xy=(7.1, 0.97), xytext=(15.0, 0.68),
            ha='left', va='center', fontsize=5.8, fontweight='bold', color=ps.INK,
            bbox=dict(facecolor='white', edgecolor=ps.INK, lw=0.45, pad=0.9),
            arrowprops=dict(arrowstyle='->', color=ps.INK, lw=0.65, connectionstyle='arc3,rad=-0.16'), zorder=6)
