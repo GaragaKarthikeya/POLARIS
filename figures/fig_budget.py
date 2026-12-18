@@ -36,18 +36,17 @@ for m in models:
     c, mk, ls = sty[m]
     g, viol = np.array(g), np.array(viol)
     b.plot(buds, np.where(viol, np.nan, g), color=c, marker=mk, ls=ls, ms=4.2, mec='black', mew=0.45, label=MODEL_NAMES[m], zorder=3)
-    b.scatter(np.array(buds)[viol], g[viol], marker=mk, facecolors='white', edgecolors=c, s=18, lw=0.9, zorder=4)
 
+b.axvspan(1.3, 1.75, color=ps.RED, alpha=0.10, zorder=1)
+b.axvline(1.75, color=ps.RED, lw=0.6, ls=':', zorder=2)
+b.text(1.525, 0.87, 'Infeasible\n(all 3 LLMs)', ha='center', va='center', fontsize=5.6, color=ps.RED, rotation=90)
 b.axhline(1.0, color='black', lw=0.7, ls='--', zorder=2)
-b.text(6.0, 1.015, 'Per-App Oracle (1.0)', ha='right', va='bottom', fontsize=5.8, color=ps.DARK)
-b.annotate('No feasible\nshared setting', xy=(1.55, 0.62), xytext=(2.45, 0.64),
-           ha='left', va='center', fontsize=5.8, fontweight='bold', color=ps.RED,
-           bbox=dict(facecolor='white', edgecolor=ps.RED, lw=0.45, pad=0.9),
-           arrowprops=dict(arrowstyle='->', color=ps.RED, lw=0.65), zorder=6)
+b.text(6.05, 1.008, 'Per-App Oracle (1.0)', ha='right', va='bottom', fontsize=5.8, color=ps.DARK)
 b.set_xlabel('CPU-slowdown budget (%)')
 b.set_ylabel('Static-Shared\n(norm. to Per-App Oracle)', fontsize=6.2)
-b.set_ylim(0.54, 1.15)
+b.set_ylim(0.68, 1.06)
 b.set_xlim(1.3, 6.2)
+b.set_xticks([1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0])
 b.legend(loc='lower right', ncol=1, fontsize=6.0)
 fig.tight_layout(pad=0.25)
 os.makedirs(os.path.join(HERE, 'out'), exist_ok=True)
