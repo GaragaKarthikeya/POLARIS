@@ -38,86 +38,81 @@ for m in models:
         rows.append((m, t, T[t][COSM_DEFAULT][0] / T[t][best[t]][0], T[t][single][0] / T[t][best[t]][0], pol,
                      T[t][COSM_DEFAULT][1], T[t][single][1], pcpu, T[t][COSM_DEFAULT][1] > EB[t]))
 
-xs, labels, groups = [], [], []
-x = 0.0
-for m in models:
-    mr = [r for r in rows if r[0] == m]
-    for r in mr:
-        xs.append(x); labels.append(SHORT[r[1]]); x += 1
-    xs.append(x); labels.append('Mean'); groups.append((m, xs[-len(mr) - 1], x)); x += 1.6
-
 gm = lambda v: float(np.exp(np.nanmean(np.log(v))))
-vals = {k: [] for k in ('d', 's', 'p', 'cd', 'cs', 'cp', 'over')}
-for m in models:
+
+# Dot plot: one row per application, one pair of panels (throughput | slowdown) per LLM, a mean row at the bottom.
+APPS = [t for t in WORKLOADS if any(r[1] == t for r in rows)]
+NR = len(APPS)
+Y = {t: i for i, t in enumerate(APPS)}
+YM = NR + 0.55                      # mean row, set apart
+
+fig = plt.figure(figsize=(ps.DCOL + 0.16, 1.88))
+gs = fig.add_gridspec(1, 8, width_ratios=[1.0, 0.86, 0.13, 1.0, 0.86, 0.13, 1.0, 0.86], wspace=0.10,
+                      left=0.072, right=0.995, top=0.835, bottom=0.15)
+POL = dict(marker='o', s=15, color=ps.NAVY, edgecolor='black', lw=0.4, zorder=6, label='POLARIS')
+SHR = dict(marker='D', s=10, color=ps.LAVENDER, edgecolor='black', lw=0.4, zorder=5, label='Static-Shared')
+DEF = dict(marker='s', s=11, color=ps.RED, edgecolor=ps.RED, lw=0.6, zorder=4, label='COSM-Default')
+axes = []
+for gi, m in enumerate(models):
+    at = fig.add_subplot(gs[0, 3 * gi]); asl = fig.add_subplot(gs[0, 3 * gi + 1])
+    axes += [at, asl]
     mr = [r for r in rows if r[0] == m]
+    y = np.array([Y[r[1]] for r in mr] + [YM])
+    d = np.array([r[2] for r in mr] + [gm([r[2] for r in mr])])
+    sh = np.array([r[3] for r in mr] + [gm([r[3] for r in mr])])
+    po = np.array([r[4] for r in mr] + [gm([r[4] for r in mr])])
+    cd = np.array([r[5] for r in mr] + [np.mean([r[5] for r in mr])])
+    cs = np.array([r[6] for r in mr] + [np.mean([r[6] for r in mr])])
+    cp = np.array([r[7] for r in mr] + [np.nanmean([r[7] for r in mr])])
+    over = np.array([r[8] for r in mr] + [False])
+    for ax, a3 in ((at, (d, sh, po)), (asl, (cd, cs, cp))):
+        lo, hi = np.nanmin(np.vstack(a3), axis=0), np.nanmax(np.vstack(a3), axis=0)
+        ax.hlines(y, lo, hi, color=ps.MID, lw=0.6, zorder=2)
+        ax.axhspan(YM - 0.5, YM + 0.5, color=ps.SHADE, zorder=0, lw=0)
+        ax.set_ylim(YM + 0.65, -1.4)
+        ax.set_yticks(list(range(NR)) + [YM])
+        ax.grid(axis='y', color='#E3E3E3', lw=0.4, ls='-')
+        ax.grid(axis='x', visible=False)
+        ax.tick_params(axis='y', length=0)
+    # throughput: hollow red squares where COSM-Default exceeds the budget
+    at.scatter(d[~over], y[~over], **DEF)
+    at.scatter(d[over], y[over], **{**DEF, 'color': 'white', 'label': None})
+    at.scatter(sh, y, **SHR); at.scatter(po, y, **POL)
+    at.axvline(1.0, color='black', lw=0.6, ls='--', zorder=1)
+    at.set_xlim(0.6, 1.33); at.set_xticks([0.75, 1.0, 1.25]); at.set_xticklabels(['0.75', '1', '1.25'])
+    at.set_xlabel('Norm. PIM throughput', labelpad=1.5, fontsize=6.4)
+    # slowdown: the budget band
+    asl.axvspan(-1, B, color=ps.TARGET, zorder=0, lw=0)
+    asl.axvline(B, color='black', lw=0.6, ls='--', zorder=1)
+    asl.scatter(cd, y, **{**DEF, 'label': None}); asl.scatter(cs, y, **{**SHR, 'label': None})
+    asl.scatter(cp, y, **{**POL, 'label': None})
     for r in mr:
-        for k, v in zip(('d', 's', 'p', 'cd', 'cs', 'cp', 'over'), r[2:]):
-            vals[k].append(v)
-    for k, i in zip(('d', 's', 'p'), (2, 3, 4)):
-        vals[k].append(gm([r[i] for r in mr]))
-    vals['cd'].append(float(np.mean([r[5] for r in mr])))
-    vals['cs'].append(float(np.mean([r[6] for r in mr])))
-    vals['cp'].append(float(np.nanmean([r[7] for r in mr])))
-    vals['over'].append(False)
-xs = np.array(xs)
+        eb = eff_budget(S.table(m, r[1]), B)
+        if abs(eb - B) > 1e-9:
+            asl.plot([eb, eb], [Y[r[1]] - 0.42, Y[r[1]] + 0.42], color='black', lw=1.0, zorder=3)
+    asl.set_xlim(-0.25, 4.6); asl.set_xticks([0, 2, 4])
+    asl.set_xlabel('CPU slowdown (%)', labelpad=1.5, fontsize=6.4)
+    asl.set_yticklabels([])
+    if gi == 0:
+        at.set_yticklabels([SHORT[t] for t in APPS] + ['Mean'], fontsize=6.2)
+        at.get_yticklabels()[-1].set_fontweight('bold')
+    else:
+        at.set_yticklabels([])
+    # LLM title centered over its pair of panels
+    x0 = at.get_position().x0; x1 = asl.get_position().x1
+    fig.text((x0 + x1) / 2, 0.85, MODEL_NAMES[m], ha='center', va='bottom', fontsize=7.0, fontweight='bold')
+    if gi == 0:
+        asl.text(B - 0.08, -0.95, '2% budget', ha='right', va='center', fontsize=5.6, color=ps.INK, zorder=7,
+                 bbox=dict(facecolor='white', edgecolor='none', pad=0.3, alpha=0.9))
+        at.text(0.985, -0.95, 'Per-App Oracle', ha='right', va='center', fontsize=5.6, color=ps.INK, zorder=7,
+                bbox=dict(facecolor='white', edgecolor='none', pad=0.3, alpha=0.9))
 
-fig, (a, b) = plt.subplots(2, 1, figsize=(ps.DCOL, 2.02), sharex=True, gridspec_kw={'height_ratios': [1.45, 1.0]})
-w = 0.27
-
-# COSM-Default (///), Static-Shared (\\\), POLARIS (solid)
-SPECS = (
-    ('d', 'cd', ps.RED,      '////', 'COSM-Default'),
-    ('s', 'cs', ps.LAVENDER, '\\\\\\\\', 'Static-Shared'),
-    ('p', 'cp', ps.NAVY,     '',     'POLARIS'),
-)
-for k, (k_t, k_c, col, hat, lab) in enumerate(SPECS):
-    a.bar(xs + (k - 1) * w, vals[k_t], w, color=col, hatch=hat, edgecolor='black', lw=0.45, label=lab, zorder=3)
-    b.bar(xs + (k - 1) * w, vals[k_c], w, color=col, hatch=hat, edgecolor='black', lw=0.45, zorder=3)
-
-# 'x' where COSM-Default exceeds the 2% budget
-over = np.array(vals['over'])
-a.scatter(xs[over] - w, np.array(vals['d'])[over] + 0.055, marker='x', s=11, color=ps.RED, lw=0.95, zorder=4)
-
-# geomean columns and LLM group titles
-for m, x0, x1 in groups:
-    for ax in (a, b):
-        ax.add_patch(plt.Rectangle((x1 - 0.5, -10), 1.0, 20, facecolor=ps.SHADE, edgecolor='#C5C5C5', hatch='////', lw=0, zorder=1))
-    b.text((x0 + x1) / 2, -0.92, MODEL_NAMES[m], ha='center', va='top', fontsize=7.0, fontweight='bold',
-           transform=mtrans.blended_transform_factory(b.transData, b.transAxes))
-
-# top panel, with the callout on Qwen2 lbm
-a.axhline(1.0, color='black', lw=0.7, ls='--', zorder=2)
-a.set_ylim(0.45, 1.38)
-a.set_yticks([0.5, 0.75, 1.0, 1.25])
-a.set_ylabel('Norm. PIM\nthroughput', labelpad=4, fontsize=6.4)
-q_lbm_idx = len(xs) - 4  # Qwen2 lbm bar
-q_lbm_x = xs[q_lbm_idx]
-q_lbm_y = vals['s'][q_lbm_idx]
-
-h, l = a.get_legend_handles_labels()
-h.append(Line2D([], [], marker='x', ls='', color=ps.RED, markersize=4.2, mew=0.95))
-l.append('COSM-Default > 2% budget')
-a.legend(h, l, loc='lower center', bbox_to_anchor=(0.5, 1.02), ncol=4)
-
-# bottom panel: budget band and the unused-budget callout on the BLOOM geomean
-b.set_xlim(xs[0] - 0.75, xs[-1] + 0.75)
-b.set_ylim(0, 4.65)
-b.set_yticks([0, 2, 4])
-ps.shade_budget(b, B, label='2% budget', lx=xs[0] - 0.55, ha='left')
-b.set_ylabel('CPU\nslowdown (%)', labelpad=4, fontsize=6.4)
-b.set_xticks(xs)
-b.set_xticklabels(labels, rotation=90, fontsize=5.8)
-
-# callout on the BLOOM geomean Static-Shared slowdown, placed over omnetpp/povray
-bl_gm_x = groups[0][2]
-
-# near-zero slowdowns (e.g., 520.omnetpp) would otherwise look like missing bars
-for xi, cd_, cs_, cp_ in zip(xs, vals['cd'], vals['cs'], vals['cp']):
-    if max(cd_, cs_, cp_) < 0.15:   # all three bars below 0.15% (negative = noise around zero)
-        b.text(xi, 0.12, r'$\approx$0', ha='center', va='bottom', fontsize=6.0, color=ps.INK, zorder=5)
-
-fig.tight_layout(pad=0.25, h_pad=0.30)
-fig.align_ylabels([a, b])
+h = [Line2D([], [], ls='', marker='s', color=ps.RED, mec=ps.RED, ms=3.6),
+     Line2D([], [], ls='', marker='s', color='white', mec=ps.RED, mew=0.6, ms=3.6),
+     Line2D([], [], ls='', marker='D', color=ps.LAVENDER, mec='black', mew=0.4, ms=3.3),
+     Line2D([], [], ls='', marker='o', color=ps.NAVY, mec='black', mew=0.4, ms=4.0)]
+fig.legend(h, ['COSM-Default', 'COSM-Default over 2% budget', 'Static-Shared', 'POLARIS'], loc='upper center',
+           bbox_to_anchor=(0.535, 1.0), ncol=4, frameon=False, handletextpad=0.2, columnspacing=1.4)
 os.makedirs(os.path.join(HERE, 'out'), exist_ok=True)
 for ext in ('pdf', 'png'):
     fig.savefig(os.path.join(HERE, 'out', f'fig_all.{ext}'), dpi=300)
