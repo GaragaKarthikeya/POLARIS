@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.4.1
+
+Figures 1 and 3 as in the resubmitted paper.
+
+* Fig. 3 is a dot plot: one row per application, throughput and slowdown side by side for each LLM, hollow
+  markers where COSM-Default exceeds the budget, and a tick at TM's 2.27% minimum on Qwen2.
+* `analysis/replay.py`: a single-application replay aims at the budget the application can reach, as the
+  learner comparison (Table II) does. Only TM on Qwen2 changes (minimum 2.27%): 104.5% of Per-App Oracle at
+  2.32% slowdown, matching Table II. The other 35 pairs are unchanged.
+* Fig. 1 relaid with larger text and one labeled bar for COSM's fixed setting.
+
 ## v1.4.0
 
 Code and data for the paper as resubmitted.
