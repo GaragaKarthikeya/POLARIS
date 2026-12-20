@@ -89,7 +89,7 @@ for gi, m in enumerate(models):
     for r in mr:
         eb = eff_budget(S.table(m, r[1]), B)
         if abs(eb - B) > 1e-9:
-            asl.plot([eb, eb], [Y[r[1]] - 0.42, Y[r[1]] + 0.42], color='black', lw=1.0, zorder=3)
+            asl.plot([eb, eb], [Y[r[1]] - 0.62, Y[r[1]] + 0.62], color='black', lw=1.1, zorder=3)
     asl.set_xlim(-0.25, 4.6); asl.set_xticks([0, 2, 4])
     asl.set_xlabel('CPU slowdown (%)', labelpad=1.5, fontsize=6.4)
     asl.set_yticklabels([])

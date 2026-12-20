@@ -33,13 +33,16 @@ ap.add_argument('--apps', default='10,22,30,40,51,60,pa0,pa1,pa2,sp70,sp71,sp72'
 ap.add_argument('--trace-seed', type=int, default=0)
 ap.add_argument('--out', default='')
 a = ap.parse_args()
-from sweepdata import Sweep
+from sweepdata import Sweep, eff_budget
 SW = Sweep(a.data)
 MODEL = a.model
 D = SW.D[MODEL]
 KERNELS = sorted(next(iter(next(iter(D[next(iter(D))].values())).values()))['L'])
 W = {k: SW.weight(MODEL, k) for k in KERNELS}
 ROT = {t: {c: sorted(v) for c, v in D[t].items()} for t in D}     # rotations each setting has (a few runs crash in COSM)
+# One application: the agent aims at the budget that application can reach (TM on Qwen2: its 2.27% minimum), as in
+# the learner comparison (Table II). Schedules and usage traces share one agent and keep the nominal budget.
+AGENT_BUDGET = eff_budget(SW.table(MODEL, a.app), 100 * a.budget) / 100 if a.app else a.budget
 
 def expected(app, choice):
     lat = sum(W[k] * np.mean([D[app][choice[k]][r]['L'][k][0] for r in ROT[app][choice[k]]]) for k in KERNELS)
@@ -52,7 +55,7 @@ def run(args):
     for kv in filter(None, a.agent_kw.split(',')):
         k, v = kv.split('=')
         kw[k] = float(v) if v.replace('.', '', 1).replace('-', '', 1).isdigit() else v
-    agent = Agent(seed=seed, mode=a.mode, budget=a.budget, **kw)
+    agent = Agent(seed=seed, mode=a.mode, budget=AGENT_BUDGET, **kw)
     env = random.Random(7919 * seed + 17)
     out = []
     for app in schedule:
@@ -120,7 +123,7 @@ if __name__ == '__main__':
         json.dump(res, open(out, 'w'))
         print('wrote', out, f'({len(schedule)} steps, {len(sess)} sessions)')
         sys.exit(0)
-    res = dict(model=a.model, schedule=schedule, budget=a.budget, mode=a.mode,
+    res = dict(model=a.model, schedule=schedule, budget=a.budget, agent_budget=AGENT_BUDGET, mode=a.mode,
                thp=[[x[0] for x in r] for r in R], slow=[[x[1] for x in r] for r in R], believed=[] if a.usage else [[x[2] for x in r] for r in R],
                static={t: {c: v for c, v in s.items()} for t, s in static.items()})
     out = a.out or os.path.join(HERE, '..', 'data', 'replay', f'{a.model}_{a.mode}_{a.app or "switch"}_{a.budget:g}.json')
