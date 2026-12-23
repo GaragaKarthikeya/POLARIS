@@ -1,0 +1,68 @@
+Frontend:
+  impl: ConcurrentCPUPIM
+  clock_ratio: 4  # 1 is 2core,* 2.84GHz
+  num_expected_insts: 546315
+  llc_capacity_per_core: 4MB
+  inst_window_depth: 2048
+  #finish_when_pim_finished: true
+  cpu_traces: 
+    - /home/zhaoyilong/exp/upmem_pip/system_simulation/ramulator2-sim/simulations/test20260603/frida_log.txt
+  pim_trace: /home/zhaoyilong/exp/upmem_pip/system_simulation/ramulator2-sim/simulations/test20260603/gemv_trace.txt
+
+  Translation:
+    impl: RandomTranslation
+    max_addr: 2147483648
+              
+
+MemorySystem:
+  impl: PIMDRAMSystem
+  clock_ratio: 1
+
+  PIMDRAM:
+    impl: LPDDR5_PIM
+    org:
+      preset: LPDDR5_16Gb_x16
+      # preset: LPDDR6_24Gb_x16
+      channel: 2
+      rank: 2
+      bankgroup: 4
+      bank: 4
+      # channel_width: 8
+      # density: 16384
+      pim_bitwidth: 64 # 64bit
+    timing:
+      preset: LPDDR5_6400
+      # preset: LPDDR6_12800
+      nPTL: 16
+      nPWWL: 80
+      nPTPL: 16
+
+  PIMController:
+    impl: PIMDRAMController
+    #observe_window: 25
+    #localization: 4096
+    wr_low_watermark: 0.01
+    wr_high_watermark: 0.6
+    PIMScheduler:
+      impl: PIMScheduler
+    QueueAnalizer:
+      impl: QueueAnalizer_CycleAccurate
+      pred_th: 20
+      bus_th: 2
+      io_send_interval: 480
+      debug_clk: -1
+    RefreshManager:
+      impl: PIMAllBank
+    RowPolicy:
+      impl: OpenRowPolicy
+      # impl: ClosedRowPolicyforPIM
+      cap: 8
+    plugins:
+      - PIMControllerPlugin:
+          impl: PIMArbiter_CPUFirst 
+          debug_clk: 1207
+          polling_interval: 200
+          idle_threshold: 150
+
+  AddrMapper:
+    impl: RoRaBaCoCh

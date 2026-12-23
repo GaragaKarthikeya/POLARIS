@@ -1,0 +1,119 @@
+#include <vector>
+
+#include "base/base.h"
+#include "dram_controller/pim_controller.h"
+#include "dram_controller/pim_scheduler.h"
+
+namespace Ramulator {
+
+class PIMScheduler_Cluster : public IPIMScheduler, public Implementation {
+  RAMULATOR_REGISTER_IMPLEMENTATION(IPIMScheduler, PIMScheduler_Cluster, "PIMScheduler_Cluster", "PIM Scheduler.")
+
+  private:
+    IPIMDRAM* m_dram;
+
+    int m_clk = -1;
+
+    bool m_is_debug; 
+    int m_bank_num;
+    int m_channel_id;
+
+    std::vector<Clk_t> m_recent_rw_issue_time;
+
+  public:
+    void init() override {
+    }
+
+    void setup(IFrontEnd* frontend, IMemorySystem* memory_system) override {
+      m_dram = cast_parent<IPIMDRAMController>()->m_dram;
+      m_channel_id = cast_parent<IPIMDRAMController>()->m_channel_id;
+      int n_ra = m_dram->m_organization.count[m_dram->m_levels("rank")];
+      int n_bg = m_dram->m_organization.count[m_dram->m_levels("bankgroup")];
+      int n_ba = m_dram->m_organization.count[m_dram->m_levels("bank")];
+      m_bank_num = n_ra * n_bg * n_ba;
+      m_recent_rw_issue_time.resize(m_bank_num, -1);
+    }
+
+    ReqBuffer::iterator compare(ReqBuffer::iterator req1, ReqBuffer::iterator req2) override {
+      bool ready1 = m_dram->check_ready(req1->command, req1->addr_vec);
+      bool ready2 = m_dram->check_ready(req2->command, req2->addr_vec);
+      bool is_final1 = req1->final_command == req1->command;
+      bool is_final2 = req2->final_command == req2->command;
+
+
+      //ready first
+      if (ready1 ^ ready2) {
+        if (ready1) {
+          return req1;
+        } else {
+          return req2;
+        }
+      }
+
+      if (is_final1 ^ is_final2){
+        if (is_final1) {
+          return req1;
+        } else {
+          return req2;
+        }
+      }
+
+      // Fallback to FCFS
+      // if (req1->arrive <= req2->arrive) {
+    
+      if (is_final1 && is_final2){
+        if (m_recent_rw_issue_time[m_dram->vec2bankid(req1->addr_vec)] > m_recent_rw_issue_time[m_dram->vec2bankid(req2->addr_vec)]) {
+          return req1;
+        } else if (m_recent_rw_issue_time[m_dram->vec2bankid(req1->addr_vec)] < m_recent_rw_issue_time[m_dram->vec2bankid(req2->addr_vec)]) {
+          return req2;
+        } 
+        else{
+          if (req1->arrive < req2->arrive) {
+            return req1;
+          } else {
+            return req2;
+          }
+        }
+      }
+      else{
+        if (req1->arrive < req2->arrive) {
+          return req1;
+        } else {
+          return req2;
+        }
+      }
+    }
+
+    ReqBuffer::iterator compare_act_and_rw(ReqBuffer::iterator req_act, ReqBuffer::iterator req_rw) override {
+      return compare(req_act, req_rw);
+    }
+
+    ReqBuffer::iterator get_best_request(ReqBuffer& buffer) override {
+      if (buffer.size() == 0) {
+        return buffer.end();
+      }
+
+      for (auto& req : buffer) {
+        req.command = m_dram->get_preq_command(req.final_command, req.addr_vec);
+      }
+
+      // find first non-blocked request
+      auto candidate = buffer.begin();
+      for (auto next = std::next(buffer.begin(), 1); next != buffer.end(); next++) {
+        candidate = compare(candidate, next);
+      }
+      return candidate;
+    }
+
+    virtual void tick() override {
+      m_clk++;
+    }
+
+    virtual void update_issued_request(ReqBuffer::iterator req) override {
+      if (req->command == m_dram->m_commands("RD64") || req->command == m_dram->m_commands("WR64")){
+        m_recent_rw_issue_time[m_dram->vec2bankid(req->addr_vec)] = m_clk;
+      }
+    };
+};
+
+}       // namespace Ramulator
