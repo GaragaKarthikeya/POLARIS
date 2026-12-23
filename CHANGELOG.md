@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.0.0
+
+The evaluation of the paper as resubmitted, and a repository that contains everything it needs.
+
+* **Live runs:** POLARIS now runs inside one continuous simulation, in which kernels follow each other and the applications never stop. The replay of kernels that were simulated one at a time is gone; it remains in v1.4.1.
+* **Simulator included:** `simulator/` is COSM's artifact with our changes, documented in `simulator/CHANGES.md`. PIM transfers now wait for CPU writes whose row is open, in every experiment. Two corrections to the counting of CPU requests keep long runs from stalling.
+* **Several applications:** all 15 pairs of the six phone applications, with one slowdown model and one budget per application, in addition to the applications alone.
+* **POLARIS:** settings are excluded beyond twice the budget (before: 1.25 times), and a pair starts from the saved models of its two applications.
+* **New experiments:** kernel independence, budgets of 1 to 5%, different budgets in a pair, application switching in one simulation, SARSA with discount factors up to 0.95, two Gaussian-process optimizers, a feedback controller, and POLARIS with ASM's slowdown estimate.
+* **Data:** all 6,295 runs, one entry per kernel launch, in 16 MB. `python -m analysis.paper` recomputes the numbers of the paper and compares them.
+
 ## v1.4.1
 
 Figures 1 and 3 as in the resubmitted paper.

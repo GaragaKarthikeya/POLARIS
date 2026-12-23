@@ -1,8 +1,8 @@
 {
   "title": "POLARIS: Per-Kernel Online Tuning of Concurrent PIM/CPU Memory Controllers on Mobile Devices (artifact)",
-  "description": "Runtime agent that tunes the parameters of COSM's concurrent PIM/CPU memory controller at every PIM kernel launch, with the scripts and data that reproduce all results of the accompanying IEEE Computer Architecture Letters paper. Installs on top of COSM's public artifact (doi:10.5281/zenodo.19660293) without modifying its scheduling logic.",
+  "description": "Code and data of the accompanying IEEE Computer Architecture Letters paper. POLARIS is a software agent that sets the five parameters of COSM's concurrent PIM/CPU memory scheduler for every PIM kernel while a large language model decodes on a phone. The archive is complete: the agent and the policies that it is compared with, COSM's simulator (Ramulator 2.0) with the changes for continuous simulations and for CPU writes, the experiments, the data of all 6,295 runs, and scripts that recompute every number and figure of the paper.",
   "upload_type": "software",
-  "version": "1.4.1",
+  "version": "2.0.0",
   "license": "MIT",
   "creators": [
     {
@@ -27,8 +27,13 @@
   "related_identifiers": [
     {
       "identifier": "10.5281/zenodo.19660293",
-      "relation": "isSupplementTo",
+      "relation": "isDerivedFrom",
       "scheme": "doi"
+    },
+    {
+      "identifier": "https://github.com/CMU-SAFARI/ramulator2",
+      "relation": "isDerivedFrom",
+      "scheme": "url"
     }
   ]
 }

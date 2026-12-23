@@ -2,86 +2,79 @@
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.23093490.svg)](https://doi.org/10.5281/zenodo.23093490)
 
-This repository contains POLARIS and the scripts that reproduce every result in the paper
-*"POLARIS: Per-Kernel Online Tuning of Concurrent PIM/CPU Memory Controllers on Mobile Devices"*.
+Code and data of the paper *"POLARIS: Per-Kernel Online Tuning of Concurrent PIM/CPU Memory Controllers on Mobile Devices"*.
 
-POLARIS is a runtime agent that sets the five parameters of COSM's concurrent PIM/CPU memory controller
-(PIM command length `n_PTL`, `pred_th`, `bus_th`, `io_send_interval`, `idle_th`) for each PIM kernel type at
-every decode step. It learns from each kernel's latency and the CPU slowdown it caused, keeps one model per CPU
-application, and enforces a CPU-slowdown budget.
+Processing-in-memory (PIM) in mobile DRAM decodes large language models in the same banks that applications use. COSM, a scheduler for such memory, arbitrates between both sides with five parameters. POLARIS is a software agent that sets these parameters while the model decodes. It picks a setting for every PIM kernel, observes the latency of the kernel and the slowdown of each running application, and learns the fastest settings that keep every application within its slowdown budget.
 
-POLARIS runs on top of COSM's public artifact (Ramulator 2.0 based, MIT license). It adds a copy of COSM's
-simulation driver with one decision per PIM kernel, and simulator extensions (off by default) that the 2-core,
-online-sensing and window-noise experiments use. COSM's scheduling is not changed.
+This repository is complete: it contains POLARIS, COSM's simulator with our changes, the experiments, and the data of all 6,295 runs behind the paper.
 
-## Layout
+## Check the results of the paper
 
-| Path | Contents |
-|---|---|
-| `polaris/` | `polaris_agent.py`: the agent (Bayesian linear models over one-hot parameter features with per-kernel offsets, Thompson sampling, Lagrangian CPU budget with a cap on single-step spikes: settings predicted above 1.25x the budget are never chosen). `workloads.py`: the three LLMs, twelve CPU applications, trace rotations and the 405-setting grid. `sweepdata.py`: loader for `data/sweep.json`. |
-| `harness/` | `simulator_polaris.patch`: turns COSM's `Simulator.py` into `Simulator_polaris.py`. `ramulator2_polaris.patch`: simulator extensions against COSM's artifact (online slowdown observer, multi-core CPU-only reference runs, per-window PIM log), all off by default. |
-| `simulation/` | Everything that runs the simulator (needs `COSM_ROOT`): setup, the 72,900-run sweep, live POLARIS runs, 2-core runs, online sensing, fixed-window reward noise. `cosm.py` configures and runs single PIM kernels for the last three. |
-| `analysis/` | Everything computed from `data/` without the simulator: replay of POLARIS, cost of a static setting, the learner comparison, POLARIS-MC, window-noise statistics, live vs. replay. `analysis/understand/`: scripts that explain the results. |
-| `figures/` | Plot scripts (output in `figures/out/`) and the TikZ sources of Figs. 1 and 2. |
-| `benchmarks/` | C++ timing of POLARIS's decision path and the measured output. |
-| `data/` | All results the paper reports (see below). |
-
-## Paper results and how to reproduce them
-
-All commands run from the repository root. The commands without `COSM_ROOT` use only `data/` and finish in
-minutes; all of them together take about 7 minutes on 16 cores.
-
-| Paper | Command | Data |
-|---|---|---|
-| Sec. II: cost of a static setting, replay variability, parameter interactions | `python3 analysis/static_gap.py --budgets 1.5,2,3,5,100`<br>`python3 analysis/static_gap.py --select abc --evaluate de`<br>`python3 analysis/observations.py` | `data/sweep.json` |
-| Fig. 1(b): fixed-window reward noise | `python3 analysis/window_noise.py` | `data/window_noise/` |
-| Fig. 3: all 36 LLM/application pairs | `bash analysis/replay_all.sh 16`, then `python3 figures/fig_all.py` | `data/replay/` |
-| Fig. 4: learning from an empty model | `python3 figures/fig_converge.py` | `data/replay/*_converge_*.json` |
-| Fig. 5: phone usage trace (30 app sessions, mean 72 s) | `python3 figures/fig_switch.py` | `data/replay/*_usage.json` (round-robin stress test: `*_switch.json`) |
-| Table II: learners and ablations | `python3 analysis/learner_comparison.py` | `data/learner_comparison.json` |
-| Table III: 2 cores | `python3 analysis/two_core.py`<br>`python3 analysis/two_core_diagnostic.py` | `data/two_core_runs.json`, `data/two_core_summary.json`, `data/two_core_diagnostic.txt` |
-| Online sensing (ASM, MISE) | `python3 analysis/online_sensing.py` | `data/online_sensing.json` (simulated before the spike cap; the result is the accuracy of the slowdown estimators, which the cap does not change) |
-| Live runs vs. replay | `python3 analysis/compare_live.py ...` (needs the live runs) | `data/live/` (simulated before the spike cap; it validates the replay, which every number above uses) |
-| Run time and memory | `bash benchmarks/run_timing.sh` | `benchmarks/timing.txt` |
-| Budget sweep (response to reviewers) | `python3 figures/fig_budget.py` | `data/sweep.json` |
-
-Every simulator result can be regenerated:
-
-| Data | Command |
-|---|---|
-| `data/sweep.json` | `python3 simulation/sweep.py --jobs 24`, then `python3 simulation/parse_sweep.py` |
-| `data/live/` | `python3 simulation/run_polaris.py --tag conv --seed 1 --app 10 --decodes 60` (one run) |
-| `data/two_core_runs.json` | `python3 simulation/run_two_core.py` |
-| `data/online_sensing.json` | `python3 simulation/run_online_sensing.py` |
-| `data/window_noise/` | `python3 simulation/run_window_noise.py` |
-
-each with `COSM_ROOT` set (see Setup).
-
-## Requirements
-
-* Linux, x86-64. GCC 12+ and CMake 3.30+ (as required by COSM's artifact).
-* Python 3.10+ with `numpy`, `scipy`, `matplotlib`, `pyyaml` (`pip install -r requirements.txt`).
-* COSM's artifact: <https://doi.org/10.5281/zenodo.19660293>.
-* The full sweep takes about 20 hours on 24 cores and about 10 GB of disk (only `simulation.log` is kept per run).
-
-## Setup
+The data is included, so no simulation is needed. This takes a few seconds:
 
 ```bash
-# unpack COSM's artifact somewhere, then
-export COSM_ROOT=/path/to/cosm-artifact
-bash simulation/setup.sh 16          # 16 = make jobs
+pip install -r requirements.txt
+python -m analysis.paper                                    # recomputes 89 numbers of the paper and compares them
+python -m figures.fig3_throughput                           # draws Fig. 3 into figures/out/
 ```
 
-## Notes on variability
+| Result | Command |
+|---|---|
+| Every measured number in the text and tables | `python -m analysis.paper` |
+| COSM's default, the best shared setting, and all budgets (Secs. II and IV) | `python -m analysis.compare` |
+| Table I, effect of each parameter | `python -m analysis.parameters` |
+| Kernel independence (Sec. II) | `python -m analysis.independence` |
+| Table II, other learners and the feedback controller | `python -m analysis.learners` |
+| Application switching (Sec. IV) | `python -m analysis.switching` |
+| Online slowdown estimates (Sec. IV) | `python -m analysis.estimates` |
+| Longer training of the RL agents (response to the reviewers) | `python -m analysis.emulator` |
+| Variation per kernel and per time window (response to the reviewers) | `python -m analysis.variation` |
+| Implementation cost (Sec. III) | `polaris/cost/decision_cost.cpp`, compile as described in the file |
+| Figs. 3, 4, and 5 | `python -m figures.fig3_throughput`, `figures.fig4_budgets`, `figures.fig5_switching` |
+| Figs. 1 and 2 | `pdflatex fig1_overview.tex` and `fig2_parameters.tex` in `figures/` |
 
-* COSM's simulator replays a CPU trace from the same point for every PIM kernel. Every setting is therefore
-  simulated on five rotations of each CPU trace (`simulation/make_rotations.py`) and the analyses use the mean.
-* COSM's PIM trace generator places PIM operands in randomly drawn rows without a fixed seed, so repeated runs of
-  the same setting differ slightly. `Simulator_polaris.py` accepts `--trace-seed` to fix this.
-* COSM's simulator occasionally crashes (segmentation fault) for `n_PTL = 16` with a long idle threshold; the
-  analyses average each setting over the rotations it has.
-* Simulator results reproduce statistically, not bit for bit. Everything under `analysis/` and `figures/` is
-  deterministic given `data/`.
+## Run simulations
+
+The simulator needs Linux, GCC 12 or later, and CMake 3.30 or later. The build downloads four open-source libraries.
+
+```bash
+(cd simulator && ./build.sh 8)                              # 8 compiler processes, a few minutes
+
+python -m experiments.live alone 10 --cycles 60e6           # Tencent Meeting without PIM, the reference for its slowdown
+python -m experiments.live run qwen2 10 polaris --steps 20  # POLARIS decodes 20 tokens of Qwen2 next to it
+```
+
+The second run takes about a minute and writes `runs/live/qwen2_10_polaris_b2_s1/log.jsonl`, one line per kernel. `python -m experiments.live --help` lists the policies, and [polaris/workloads.py](polaris/workloads.py) lists models and applications. Two applications run together as `10+22`; POLARIS then starts from the models that it saved next to each of them.
+
+All simulations of the paper, including the references without PIM, are 6,341 runs and take about one day on 24 threads:
+
+```bash
+python -m experiments.run_all -j 24
+POLARIS_DATA=mydata python -m analysis.data pack            # packs the results into mydata/
+POLARIS_DATA=mydata python -m analysis.compare              # any analysis or figure, now with your runs
+```
+
+The simulator is deterministic. In our tests, repeated runs matched the published ones launch by launch.
+
+## Contents
+
+| Folder | Contents |
+|---|---|
+| `polaris/` | `agents.py`: POLARIS and the policies that it is compared with. `settings.py`: the five parameters and their 405 combinations. `workloads.py`: three LLMs, six phone applications, and six benchmarks. `cost/`: C++ version of the decision path and its timing. |
+| `simulator/` | COSM's artifact (Ramulator 2.0) with our changes. [CHANGES.md](simulator/CHANGES.md) explains each one. |
+| `experiments/` | `live.py`: one continuous simulation of an LLM next to applications. `switching.py`: applications that take turns. `run_all.py`: all runs of the paper. `simulator.py`: configuration, and generation of the PIM commands with COSM's generator. |
+| `analysis/` | Everything computed from the data. `data.py` describes the data format. |
+| `figures/` | Plot scripts and TikZ sources. |
+| `data/` | All runs of the paper, one entry per kernel launch (16 MB). |
+
+## Good to know
+
+* **CPU writes:** COSM's artifact checks only for waiting CPU reads before a PIM transfer. In all experiments, for every policy, transfers also wait for a CPU write whose row is open ([CHANGES.md](simulator/CHANGES.md)).
+* **Warm-up:** As in COSM, an application first runs once through its trace without PIM. This does not fill the last-level cache, which is full after about five decode steps. The results of fixed settings therefore start at step 4, those of POLARIS in Fig. 3 are its last 30 of 100 steps, and all policies share the same first steps.
+* **Slowdown:** It compares the applications with a run without PIM over the same instructions, so it does not include what two applications cost each other.
+* **Best fixed settings:** We did not simulate all 405 settings on all workloads. `analysis/compare.py` predicts them from runs with random settings, and we simulated the most promising ones, 2,857 runs in total.
+* **Feedback controller:** `experiments/controller_lists.json` holds the lists of settings that it used.
+* **Earlier version:** Release v1.4.1 contains the evaluation of the first submission, which replayed kernels that had been simulated one at a time.
 
 ## Authors
 
@@ -92,12 +85,10 @@ Department of Electronics and Communication Engineering, International Institute
 
 ## Citation
 
-If you use this artifact, please cite it as:
-
 > K. Garaga and M. Rao, "POLARIS: Per-Kernel Online Tuning of Concurrent PIM/CPU Memory Controllers on Mobile Devices (artifact)," Zenodo, 2026. doi:10.5281/zenodo.23093490 (all versions)
 
-GitHub's "Cite this repository" button (from `CITATION.cff`) gives the same reference in BibTeX and APA.
+GitHub's "Cite this repository" button gives the same reference in BibTeX and APA. Please also cite COSM and Ramulator 2.0 if you use the simulator ([THIRD_PARTY.md](THIRD_PARTY.md)).
 
 ## License
 
-MIT (see `LICENSE`). COSM and Ramulator 2.0 are distributed under their own MIT license.
+MIT, see [LICENSE](LICENSE). The simulator is the work of the authors of COSM and Ramulator 2.0 and is distributed under their MIT license, see [THIRD_PARTY.md](THIRD_PARTY.md).

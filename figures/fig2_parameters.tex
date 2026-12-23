@@ -1,0 +1,93 @@
+\documentclass[border=2pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{libertine}
+\usepackage{amsmath}
+\usepackage{tikz}
+\usetikzlibrary{patterns,arrows.meta,calc,decorations.pathreplacing}
+
+% palette shared with the plots (figures/paper_style.py)
+\definecolor{pimc}{HTML}{2E5EAA}
+\definecolor{hostc}{HTML}{E08214}
+
+% One row per knob, same grammar in every row: a timeline of one bank (or the DQ bus); the span the knob sets is
+% hatched and named below it; the right column says which side a larger value favors.
+\tikzset{
+  >={Stealth[length=3.2pt,width=2.6pt]},
+  every picture/.style={line width=0.5pt, font=\fontsize{6.4}{7.4}\selectfont},
+  blk/.style={draw=black, minimum height=0.30cm, inner sep=0.8pt, anchor=west, font=\fontsize{5.9}{6.6}\selectfont\bfseries},
+  pim/.style={blk, fill=pimc, text=white},
+  cpu/.style={blk, fill=hostc, text=black},
+  knob/.style={draw=black, minimum height=0.30cm, inner sep=0pt, anchor=west, fill=white,
+               postaction={pattern={north east lines}, pattern color=black!55}},
+  name/.style={anchor=west, inner sep=0pt, align=left, font=\fontsize{6.4}{7.2}\selectfont},
+  brc/.style={decorate, decoration={brace, mirror, amplitude=2pt, raise=0.5pt}, line width=0.45pt},
+  under/.style={font=\fontsize{5.9}{6.6}\selectfont\ttfamily, inner sep=0.5pt},
+  cpuwin/.style={draw=hostc!80!black, fill=hostc!18, rounded corners=1pt, font=\fontsize{6.0}{6.8}\selectfont, inner sep=1.2pt, anchor=east},
+  pimwin/.style={draw=pimc!80!black, fill=pimc!16, rounded corners=1pt, font=\fontsize{6.0}{6.8}\selectfont, inner sep=1.2pt, anchor=east},
+  grp/.style={anchor=west, inner sep=0pt, font=\fontsize{6.4}{7.4}\selectfont\bfseries},
+}
+\def\T{2.75}   % timeline start
+\def\R{8.70}   % right edge
+\def\H{0.68}   % row pitch
+
+\newcommand{\row}[3]{% y, knob name, what it sets
+  \node[name] at (0, #1) {\texttt{\textbf{#2}}\\[-0.5pt]{\color{black!70}#3}};}
+
+\begin{document}
+\begin{tikzpicture}[x=1cm, y=1cm]
+
+%% ---------------------------------------------------------------- at each bank
+\node[grp] at (0, 0.56) {At each bank};
+\node[anchor=east, font=\fontsize{6.0}{6.8}\selectfont\itshape, text=black!70] at (\R, 0.56) {larger value meant to favor};
+\draw[black!35, line width=0.4pt] (0, 0.45) -- (\R, 0.45);
+
+% n_PTL: the burst itself; a CPU read that arrives mid-burst waits for its end
+\row{0}{n\_PTL}{PIM burst length}
+\node[pim, minimum width=2.10cm] at (\T, 0) {PIM burst};
+\draw[->, hostc!80!black, line width=0.6pt] (\T+0.85, 0.36) node[left=1pt, inner sep=0pt, font=\fontsize{5.8}{6.4}\selectfont, text=black!75] {read arrives} -- (\T+0.85, 0.17);
+\node[cpu, minimum width=0.85cm] at (\T+2.10, 0) {CPU RD};
+\draw[brc] (\T, -0.17) -- (\T+2.10, -0.17) node[midway, below=2pt, under] {n\_PTL};
+\node[pimwin] at (\R, 0) {PIM};
+
+% idle_th: after a CPU access, PIM waits so a returning read still hits the open row
+\row{-\H}{idle\_th}{wait after a CPU read}
+\node[cpu, minimum width=0.85cm] at (\T, -\H) {CPU RD};
+\node[knob, minimum width=1.30cm] at (\T+0.85, -\H) {};
+\node[pim, minimum width=1.50cm] at (\T+2.15, -\H) {PIM burst};
+\draw[brc] (\T+0.85, -\H-0.17) -- (\T+2.15, -\H-0.17) node[midway, below=2pt, under] {idle\_th};
+\node[cpuwin] at (\R, -\H) {CPU};
+
+% pred_th: with a CPU read queued, PIM may start only if it ends pred_th before the read is due
+\row{-2*\H}{pred\_th}{margin before a queued read}
+\node[pim, minimum width=1.55cm] at (\T, -2*\H) {PIM burst};
+\node[knob, minimum width=1.00cm] at (\T+1.55, -2*\H) {};
+\node[cpu, minimum width=1.05cm] at (\T+2.55, -2*\H) {queued RD};
+\draw[brc] (\T+1.55, -2*\H-0.17) -- (\T+2.55, -2*\H-0.17) node[midway, below=2pt, under] {pred\_th};
+\node[cpuwin] at (\R, -2*\H) {CPU};
+
+%% ---------------------------------------------------------------- on the shared DQ bus
+\begin{scope}[yshift=-2.68cm]
+\node[grp] at (0, 0.56) {On the shared DQ bus};
+\draw[black!35, line width=0.4pt] (0, 0.45) -- (\R, 0.45);
+
+% bus_th: PIM I/O may start only if it delays the next CPU read by at most bus_th
+\row{0}{bus\_th}{CPU wait behind PIM I/O}
+\node[pim, minimum width=1.60cm] at (\T, 0) {PIM I/O};
+\draw[->, hostc!80!black, line width=0.6pt] (\T+1.00, 0.36) node[left=1pt, inner sep=0pt, font=\fontsize{5.8}{6.4}\selectfont, text=black!75] {read due} -- (\T+1.00, 0.17);
+\node[cpu, minimum width=0.85cm] at (\T+1.60, 0) {CPU RD};
+\draw[brc] (\T+1.00, -0.17) -- (\T+1.60, -0.17) node[midway, below=2pt, under] {${\le}$bus\_th};
+\node[pimwin] at (\R, 0) {PIM};
+
+% io_int: PIM I/O that has waited io_int behind CPU reads is forced onto the bus
+\row{-\H}{io\_int}{PIM I/O wait behind CPU}
+\node[cpu, minimum width=0.62cm] at (\T, -\H) {RD};
+\node[cpu, minimum width=0.62cm] at (\T+0.62, -\H) {RD};
+\node[cpu, minimum width=0.62cm] at (\T+1.24, -\H) {RD};
+\node[pim, minimum width=1.20cm] at (\T+1.86, -\H) {PIM I/O};
+\node[anchor=west, inner sep=1pt, font=\fontsize{5.8}{6.4}\selectfont, text=black!80] at (\T+3.10, -\H) {forced};
+\draw[brc] (\T, -\H-0.17) -- (\T+1.86, -\H-0.17) node[midway, below=2pt, under] {io\_int};
+\node[cpuwin] at (\R, -\H) {CPU};
+\end{scope}
+
+\end{tikzpicture}
+\end{document}
