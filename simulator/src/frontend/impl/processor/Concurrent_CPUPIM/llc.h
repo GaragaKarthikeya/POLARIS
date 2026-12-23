@@ -59,6 +59,7 @@ class CCPLLC : public Clocked<CCPLLC> {
     int m_associativity;
     int m_set_size;
     int m_num_mshrs;
+    std::vector<Clk_t> m_last_grant;   // when each core got its last miss slot (llc_fair)
 
     Addr_t m_index_mask;
     int m_index_offset;

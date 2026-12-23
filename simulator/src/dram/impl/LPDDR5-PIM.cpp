@@ -10,6 +10,8 @@
 // optional for simulation with toggling rates
 #include <DRAMUtils/config/toggling_rate.h> 
 
+#define DEBUG_IDLE_CYCLES 0   // 1: print the idle cycles of the banks, as COSM's artifact does
+
 namespace Ramulator {
 
 class LPDDR5_PIM : public IPIMDRAM, public Implementation {
@@ -210,6 +212,7 @@ class LPDDR5_PIM : public IPIMDRAM, public Implementation {
       Clk_t m_last_cmd_clk = -1;
       Clk_t m_last_tx_end_cycle = -1;
       std::vector<Clk_t> m_cmd_ready_clk_bank;
+      std::vector<int> m_ready_by;   // who set the earliest issue time of each command (m_track_blocker)
       std::vector<std::deque<Clk_t>> m_cmd_history_bank;   // Issue-history of each command at this level
 
       Node(LPDDR5_PIM* dram, Node* parent, int level, int id) : DRAMNodeBase<LPDDR5_PIM>(dram, parent, level, id) {
@@ -279,7 +282,7 @@ class LPDDR5_PIM : public IPIMDRAM, public Implementation {
               }
 
               int bank_id = m_spec->vec2bankid(addr_vec);
-              if (bank_id == 0 && addr_vec[0] == 0){
+              if (DEBUG_IDLE_CYCLES && bank_id == 0 && addr_vec[0] == 0){
               // if (addr_vec[0] == 0 && addr_vec[1] == 0 && addr_vec[2] == 0 && addr_vec[3] == 0){
                 printf("[%d] add idle cycle %d(-%d), current %d (min from %d %d %d %d %d) usable %d counted %d\n", clk, new_idle_cycle, m_ref_calib, m_idle_cycle, clk - m_cmd_ready_clk_bank[command],  clk - m_pauseable_task_end_at, clk - m_last_clear_states, clk - m_last_cmd_clk, clk - m_last_tx_end_cycle, m_idle_cycle_usable_counter, m_idle_cycle_usable);
               } 
@@ -350,7 +353,14 @@ class LPDDR5_PIM : public IPIMDRAM, public Implementation {
             // }
           }
         }
-        DRAMNodeBase<LPDDR5_PIM>::update_timing(command, addr_vec, clk);
+        if (!m_spec->m_track_blocker) DRAMNodeBase<LPDDR5_PIM>::update_timing(command, addr_vec, clk);
+        else {   // whoever moves a command's earliest issue time is the one who holds it back
+          if (m_ready_by.empty()) m_ready_by.assign(m_cmd_ready_clk.size(), BY_OTHERS);
+          const std::vector<Clk_t> before = m_cmd_ready_clk;
+          DRAMNodeBase<LPDDR5_PIM>::update_timing(command, addr_vec, clk);
+          for (size_t i = 0; i < before.size(); i++)
+            if (m_cmd_ready_clk[i] > before[i]) m_ready_by[i] = m_spec->m_issuer;
+        }
         
         if (m_spec->m_command_scopes[command] >= m_level && m_node_id == addr_vec[m_level]){
           m_last_cmd = command;
@@ -368,6 +378,23 @@ class LPDDR5_PIM : public IPIMDRAM, public Implementation {
         return DRAMNodeBase<LPDDR5_PIM>::check_ready(command, addr_vec, clk);
       }
 
+      // Same walk as check_ready, but returns who holds the command back
+      int blocked_by(int command, const AddrVec_t& addr_vec, Clk_t clk){
+        if (!m_spec->m_command_meta[command].is_pim_pause && (m_pauseable_task_end_at > clk || m_bank_mode == BANKMODE::PIM_MODE)){
+          return BY_PIM;
+        }
+        if (m_cmd_ready_clk[command] != -1 && clk < m_cmd_ready_clk[command]){
+          return m_ready_by.empty() ? BY_OTHERS : m_ready_by[command];
+        }
+        if (m_level == m_spec->m_command_scopes[command] || m_child_nodes.empty()) return NOBODY;
+        int child_id = addr_vec[m_level + 1];
+        if (child_id != -1) return m_child_nodes[child_id]->blocked_by(command, addr_vec, clk);
+        for (auto child : m_child_nodes){
+          if (int who = child->blocked_by(command, addr_vec, clk)) return who;
+        }
+        return NOBODY;
+      }
+
       void finalize(Clk_t clk){
         if (m_level == m_spec->m_levels["bank"]) {
           Clk_t new_idle_cycle = std::min(clk - m_pauseable_task_end_at, clk - m_last_clear_states);
@@ -376,7 +403,7 @@ class LPDDR5_PIM : public IPIMDRAM, public Implementation {
           AddrVec_t av = {m_parent_node->m_parent_node->m_parent_node->m_node_id, m_parent_node->m_parent_node->m_node_id, m_parent_node->m_node_id, m_node_id};
           int bank_id = m_spec->vec2bankid(av);
           //if (m_parent_node->m_parent_node->m_parent_node->m_node_id == 0 && m_parent_node->m_parent_node->m_node_id == 0 && m_parent_node->m_node_id == 0 && m_node_id == 0){
-            printf("\t[%d] [%d] add idle cycle %d, current %d (min from %d %d %d) tx cycle %d\n", clk, bank_id, new_idle_cycle, m_idle_cycle, clk - m_pauseable_task_end_at, clk - m_last_clear_states, clk - m_last_cmd_clk, m_data_tx_cycle);
+            if (DEBUG_IDLE_CYCLES) printf("\t[%d] [%d] add idle cycle %d, current %d (min from %d %d %d) tx cycle %d\n", clk, bank_id, new_idle_cycle, m_idle_cycle, clk - m_pauseable_task_end_at, clk - m_last_clear_states, clk - m_last_cmd_clk, m_data_tx_cycle);
           //} 
           //printf("[FINALIZE LPDDR5] [%d %d %d %d] idle cycle %d tx cycle %d\n", m_parent_node->m_parent_node->m_parent_node->m_node_id, m_parent_node->m_parent_node->m_node_id, m_parent_node->m_node_id, m_node_id, m_idle_cycle, m_data_tx_cycle);
         }
@@ -518,6 +545,11 @@ class LPDDR5_PIM : public IPIMDRAM, public Implementation {
     bool check_ready(int command, const AddrVec_t& addr_vec) override {
       int channel_id = addr_vec[m_levels["channel"]];
       return m_channels[channel_id]->check_ready(command, addr_vec, m_clk);
+    };
+
+    int blocked_by(int command, const AddrVec_t& addr_vec) override {
+      int channel_id = addr_vec[m_levels["channel"]];
+      return m_channels[channel_id]->blocked_by(command, addr_vec, m_clk);
     };
 
     bool check_rowbuffer_hit(int command, const AddrVec_t& addr_vec) override {
@@ -1422,6 +1454,7 @@ class LPDDR5_PIM : public IPIMDRAM, public Implementation {
   
     void clear_stats() override{
       for (auto& ch : m_channels) ch->clear_stats();
+      if (!m_drampower_enable) return;   // no power model to reset
 
       int num_channels = m_organization.count[m_levels["channel"]];
       int num_ranks = m_organization.count[m_levels["rank"]];

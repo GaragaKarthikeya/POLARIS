@@ -148,6 +148,7 @@ bool CCPLLC::send(Request req) {
     
     // Add to MSHR entries
     m_mshrs.push_back(std::make_pair(req.addr, newline_it));
+    if (req.source_id >= 0 && req.source_id < m_last_grant.size()) m_last_grant[req.source_id] = m_clk;
     // Add Request to MSHR_requests
     std::vector<Request> _req_v{req};
     m_receive_requests[req.addr] = _req_v;

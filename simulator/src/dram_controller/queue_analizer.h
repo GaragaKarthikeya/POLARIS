@@ -25,6 +25,9 @@ class IQueueAnalizer {
 
     virtual void debug_print(int inp1, int inp2, int inp3){}
 
+    // Live runs: change the thresholds at run time
+    virtual void set_knobs(int pred_th, int bus_th, Clk_t io_send_interval){}
+
 };
 
 }        // namespace Ramulator

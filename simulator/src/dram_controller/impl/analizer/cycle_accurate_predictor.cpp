@@ -1,3 +1,4 @@
+#include <map>
 #include <vector>
 #include <unordered_map>
 #include <limits>
@@ -8,6 +9,7 @@
 #include "dram_controller/pim_controller.h"
 #include "dram_controller/queue_analizer.h"
 #define DEBUG_BANK 0
+#define DEBUG_PENDING_ROWS 0   // 1: print all pending rows whenever a CPU read opens or closes a row, as COSM's artifact does
 
 namespace Ramulator {
 
@@ -35,8 +37,21 @@ class QueueAnalizer_CycleAccurate final: public IQueueAnalizer, public Implement
     int bus_th = 2;
     int io_send_interval = 8 * 60; // to avoid high bdw cpu progress to block the pim io too long !
 
+    // CPU writes that wait in the controller, per (bank, row). COSM's artifact counts only reads in the bus check; its paper
+    // describes the check for all outstanding CPU requests.
+    bool m_check_writes = false;
+    std::map<std::pair<int, int>, int> m_writes;
+
   public:
+    void set_knobs(int new_pred_th, int new_bus_th, Clk_t new_io_send_interval) override{
+      forget_predictions();
+      pred_th = new_pred_th;
+      bus_th = new_bus_th;
+      io_send_interval = new_io_send_interval;
+    }
+
     void init() override{
+      m_check_writes = param<bool>("check_writes").desc("The bus check also counts waiting CPU writes").default_val(false);
       pred_th = param<int>("pred_th").desc("Prediction threshold").default_val(16);
       bus_th = param<int>("bus_th").desc("Prediction threshold").default_val(2);
       io_send_interval = param<Clk_t>("io_send_interval").desc("Interval between IO send").default_val(8 * 60);
@@ -69,6 +84,10 @@ class QueueAnalizer_CycleAccurate final: public IQueueAnalizer, public Implement
   
 
     bool update_send(const Request& req) override{
+      forget_predictions();
+      if (m_check_writes && req.type_id == Request::Type::Write){
+        m_writes[{m_dram->vec2bankid(req.addr_vec), req.addr_vec[m_dram->m_levels("row")]}]++;
+      }
       if (req.type_id == Request::Type::Read){
         int bank = m_dram->vec2bankid(req.addr_vec);
         int row = req.addr_vec[m_dram->m_levels("row")];
@@ -84,9 +103,14 @@ class QueueAnalizer_CycleAccurate final: public IQueueAnalizer, public Implement
       return true;
     }
     bool update_issue(const Request& req, Clk_t m_clk) override { 
+      forget_predictions();
       int bank = m_dram->vec2bankid(req.addr_vec);
       int row = req.addr_vec[m_dram->m_levels("row")];
       auto index_pair = std::make_pair(bank, row);
+      if (m_check_writes && req.type_id == Request::Type::Write && req.command == req.final_command){
+        auto w = m_writes.find(index_pair);
+        if (w != m_writes.end() && --w->second <= 0) m_writes.erase(w);
+      }
       if (req.command == m_dram->m_commands("ACT-1") || req.command == m_dram->m_commands("PIMACT")){
         last_act_cycle[bank] = m_clk;
         last_open_row[bank] = req.addr_vec[m_dram->m_levels("row")];
@@ -137,22 +161,59 @@ class QueueAnalizer_CycleAccurate final: public IQueueAnalizer, public Implement
       }
       return true;
     }
+    // Speed: the scheduler asks for the same bank and command many times within a cycle. The answer changes only with the
+    // clock or the queue, so it is kept until one of them does.
+    std::vector<Clk_t> m_predicted;
+    std::vector<char> m_is_predicted;
+    Clk_t m_predicted_clk = -1;
+    void forget_predictions() { std::fill(m_is_predicted.begin(), m_is_predicted.end(), 0); }
     Clk_t predict(const int bank_idx, const int command, Clk_t m_clk) override {
+      const size_t n_commands = m_dram->m_commands.size();
+      if (m_is_predicted.empty()){
+        m_predicted.assign(m_bank_num * n_commands, 0);
+        m_is_predicted.assign(m_bank_num * n_commands, 0);
+      }
+      if (m_clk != m_predicted_clk){
+        forget_predictions();
+        m_predicted_clk = m_clk;
+      }
+      const size_t i = bank_idx * n_commands + command;
+      if (!m_is_predicted[i]){
+        m_predicted[i] = predict_now(bank_idx, command, m_clk);
+        m_is_predicted[i] = 1;
+      }
+      return m_predicted[i];
+    }
+
+    // Speed: timings and command numbers are looked up by name once
+    struct Constants { bool ready = false; int nBL64, nCCD, nCS, nRCD, nRPpb, nRRD, ACT1, PIMPS, PIMPS_L, PRE, rank; } K;
+    void read_constants() {
+      auto& t = m_dram->m_timing_vals;
+      auto& c = m_dram->m_commands;
+      K = {true, t("nBL64"), t("nCCD"), t("nCS"), t("nRCD"), t("nRPpb"), t("nRRD"), c("ACT-1"), c("PIMPS"), c("PIMPS_L"), c("PRE"), m_dram->m_levels("rank")};
+    }
+
+    // Work space of predict_now, kept between calls
+    std::vector<std::vector<int>> m_serial_of_rank;
+    std::vector<Clk_t> m_ready_clks, m_rank_act;
+    std::vector<char> m_checked;
+    Clk_t predict_now(const int bank_idx, const int command, Clk_t m_clk) {
+      if (!K.ready) read_constants();
       int n_prepare_latency = 0;
-      if (command == m_dram->m_commands("PIMPS") || command == m_dram->m_commands("PIMPS_L")){
-        n_prepare_latency = m_dram->m_timing_vals("nRPpb") + m_dram->m_timing_vals("nRCD") + m_dram->m_timing_vals("nCCD");
+      if (command == K.PIMPS || command == K.PIMPS_L){
+        n_prepare_latency = K.nRPpb + K.nRCD + K.nCCD;
       }
-      else if (command == m_dram->m_commands("PRE")){
-        n_prepare_latency = m_dram->m_timing_vals("nRPpb") + m_dram->m_timing_vals("nRCD");
+      else if (command == K.PRE){
+        n_prepare_latency = K.nRPpb + K.nRCD;
       }
-      else if (command == m_dram->m_commands("ACT-1")){
-        n_prepare_latency = m_dram->m_timing_vals("nRCD");
+      else if (command == K.ACT1){
+        n_prepare_latency = K.nRCD;
       }
       else return -1;
 
       // for (int i = 0; i < pending_rows.size(); i ++){
       //   if (pending_rows[i].first == bank_idx){
-      //     return i * m_dram->m_timing_vals("nBL64") - n_prepare_latency - pred_th;
+      //     return i * K.nBL64 - n_prepare_latency - pred_th;
       //   }
       // }
 
@@ -162,17 +223,22 @@ class QueueAnalizer_CycleAccurate final: public IQueueAnalizer, public Implement
           printf("[predict] check bank %d rank %d, n_prepare=%d\n", bank_idx, rank_idx, n_prepare_latency);
         }
       
-      std::vector<std::vector<int>> pending_reqs_serial_of_rank(m_rank_num);
-      std::vector<Clk_t> req_ready_clks(pending_rows.size(), -1);
+      auto& pending_reqs_serial_of_rank = m_serial_of_rank;
+      pending_reqs_serial_of_rank.resize(m_rank_num);
+      for (auto& serials : pending_reqs_serial_of_rank) serials.clear();
+      auto& req_ready_clks = m_ready_clks;
+      req_ready_clks.assign(pending_rows.size(), -1);
       int aim_serial = -1;
-      std::vector<bool> bank_checked(m_bank_num, false);
+      auto& bank_checked = m_checked;
+      bank_checked.assign(m_bank_num, 0);
       // get recent act cycle of each rank
-      std::vector<Clk_t> rank_act_cycle(m_rank_num, -1);
+      auto& rank_act_cycle = m_rank_act;
+      rank_act_cycle.assign(m_rank_num, -1);
       for (int j = 0; j < m_rank_num; j++){
         for (int k = j * m_rank_bank_num; k < (j + 1) * m_rank_bank_num; k++){
           rank_act_cycle [j] = std::max(rank_act_cycle[j], last_act_cycle[k]);
         }
-        if (rank_act_cycle[j] == -1) rank_act_cycle[j] = m_clk - m_dram->m_timing_vals("nRRD");
+        if (rank_act_cycle[j] == -1) rank_act_cycle[j] = m_clk - K.nRRD;
       }
       for (int i = 0; i < pending_rows.size(); i++){
         if (aim_serial != -1 && aim_serial + 6 < i) break; // only consider 6 reqs after this request (64 cycles for reorder)
@@ -180,23 +246,23 @@ class QueueAnalizer_CycleAccurate final: public IQueueAnalizer, public Implement
         int rank_of_pending_row = pending_rows[i].first / m_rank_bank_num;
         // get ready clk of each requests
         if (last_act_cycle[pending_rows[i].first] == -1){ // precharged but not acted
-          req_ready_clks[i] = std::max(m_dram->m_timing_vals("nRPpb") + last_pre_cycle[pending_rows[i].first], rank_act_cycle[rank_of_pending_row]) + m_dram->m_timing_vals("nRCD");
-          rank_act_cycle[rank_of_pending_row] += m_dram->m_timing_vals("nRRD");
+          req_ready_clks[i] = std::max(K.nRPpb + last_pre_cycle[pending_rows[i].first], rank_act_cycle[rank_of_pending_row]) + K.nRCD;
+          rank_act_cycle[rank_of_pending_row] += K.nRRD;
           if (m_clk == m_debug_clk && m_ctrl->m_channel_id == 0){
             printf("[predict] 1caucalate ready bank %d ready %d (%d %d)\n", pending_rows[i].first, req_ready_clks[i] - m_clk, last_pre_cycle[pending_rows[i].first], m_clk);
           }
         }
         else if (last_open_row[pending_rows[i].first] != pending_rows[i].second){ // not pred and not acted
-          req_ready_clks[i] = std::max(m_dram->m_timing_vals("nRPpb") + m_clk, rank_act_cycle[rank_of_pending_row]) + m_dram->m_timing_vals("nRCD");
-          rank_act_cycle[rank_of_pending_row] += m_dram->m_timing_vals("nRRD");
+          req_ready_clks[i] = std::max(K.nRPpb + m_clk, rank_act_cycle[rank_of_pending_row]) + K.nRCD;
+          rank_act_cycle[rank_of_pending_row] += K.nRRD;
           if (m_clk == m_debug_clk && m_ctrl->m_channel_id == 0){
             printf("[predict] 2caucalate ready bank %d ready %d\n", pending_rows[i].first, req_ready_clks[i] - m_clk);
           }
         }
         else{
-          req_ready_clks[i] = last_act_cycle[pending_rows[i].first] + m_dram->m_timing_vals("nRCD");
+          req_ready_clks[i] = last_act_cycle[pending_rows[i].first] + K.nRCD;
           if (m_clk == m_debug_clk && m_ctrl->m_channel_id == 0){
-            printf("[predict]3 cauculate ready bank %d ready %d (last open row %d, cur row %d)\n", pending_rows[i].first, last_act_cycle[pending_rows[i].first] + m_dram->m_timing_vals("nRCD") - m_clk, last_open_row[pending_rows[i].first], pending_rows[i].second);
+            printf("[predict]3 cauculate ready bank %d ready %d (last open row %d, cur row %d)\n", pending_rows[i].first, last_act_cycle[pending_rows[i].first] + K.nRCD - m_clk, last_open_row[pending_rows[i].first], pending_rows[i].second);
           }
         }
 
@@ -209,7 +275,7 @@ class QueueAnalizer_CycleAccurate final: public IQueueAnalizer, public Implement
       if (cur_rank == -1){
         return -1;
       }
-      int pause_time = m_last_io_cycle + m_dram->m_timing_vals("nBL64") - m_clk;
+      int pause_time = m_last_io_cycle + K.nBL64 - m_clk;
           if (m_clk == m_debug_clk && m_ctrl->m_channel_id == 0){
             printf("[predict] start with rank %d init pause time %d\n", cur_rank, pause_time);
           }
@@ -243,14 +309,14 @@ class QueueAnalizer_CycleAccurate final: public IQueueAnalizer, public Implement
           if (m_clk == m_debug_clk && m_ctrl->m_channel_id == 0){
             printf("[predict] try to return %d (pause time %d, n_prepare %d)\n", ! (pause_time - n_prepare_latency < 0), pause_time, n_prepare_latency);
           } 
-          if (! (pause_time + m_dram->m_timing_vals("nCS") - n_prepare_latency < 0) || last_ret != -1)
+          if (! (pause_time + K.nCS - n_prepare_latency < 0) || last_ret != -1)
             return pause_time - n_prepare_latency - pred_th;
           last_ret = 1;
         }
         
-        if (req_ready_clks[req_serial] < m_clk + pause_time + m_dram->m_timing_vals("nCS") && pending_rows[req_serial].first != bank_idx && !force_switch){
+        if (!force_switch && req_ready_clks[req_serial] < m_clk + pause_time + K.nCS && pending_rows[req_serial].first != bank_idx){
           if (req_ready_clks[req_serial] > m_clk + pause_time ) pause_time = req_ready_clks[req_serial] - m_clk;
-            pause_time += pending_reqs_num[pending_rows[req_serial]] * m_dram->m_timing_vals("nBL64");
+            pause_time += pending_reqs_num[pending_rows[req_serial]] * K.nBL64;
             if (m_clk == m_debug_clk && m_ctrl->m_channel_id == 0){
               printf("[predict] issue cmd of bank %d pause time %d (cmd ready at %d)\n", pending_rows[req_serial].first, pause_time, req_ready_clks[req_serial]);
             }
@@ -279,7 +345,7 @@ class QueueAnalizer_CycleAccurate final: public IQueueAnalizer, public Implement
               Clk_t new_rank_ready_clk = req_ready_clks[pending_reqs_serial_of_rank[i][k]];
               if (new_rank_ready_clk < rank_ready_clk || rank_ready_clk == -1){
                 rank_ready_clk = new_rank_ready_clk;
-                rank_ready = rank_ready_clk <= m_clk + pause_time + m_dram->m_timing_vals("nCS");
+                rank_ready = rank_ready_clk <= m_clk + pause_time + K.nCS;
                 rank_req_idx = k;
               }
             }
@@ -316,7 +382,7 @@ class QueueAnalizer_CycleAccurate final: public IQueueAnalizer, public Implement
           }
           }
           cur_rank = candidate_rank_idx;
-          pause_time = std::max(int(candidate_rank_ready_clk - m_clk), pause_time) + m_dram->m_timing_vals("nCS") * (last_cur_rank != cur_rank);
+          pause_time = std::max(int(candidate_rank_ready_clk - m_clk), pause_time) + K.nCS * (last_cur_rank != cur_rank);
           if (m_clk == m_debug_clk && m_ctrl->m_channel_id == 0){
             printf("[predict] switch to rank %d, pause time %d ready clk %d\n", cur_rank, pause_time, candidate_rank_ready_clk);
           }
@@ -326,7 +392,22 @@ class QueueAnalizer_CycleAccurate final: public IQueueAnalizer, public Implement
       return pause_time - n_prepare_latency - pred_th;
     }
   
+    // The bus check for CPU writes: the same conditions as for reads
+    bool write_blocks(int rank_id, int cs_lat, Clk_t m_clk) {
+      for (auto& [bank_row, n] : m_writes){
+        const auto& [bank, row] = bank_row;
+        const Clk_t act_cycle = last_act_cycle[bank];
+        const int latency = cs_lat + (bank / m_rank_bank_num != rank_id) * K.nCS + K.nBL64 - bus_th;
+        if (act_cycle != -1 && last_open_row[bank] == row){
+          if (act_cycle + K.nRCD < m_clk + latency) return true;
+        }
+        else if ((act_cycle != -1 ? K.nRPpb + K.nRCD : K.nRCD) < latency) return true;
+      }
+      return false;
+    }
+
     int predict_bus(const Request& req, Clk_t m_clk){
+      if (!K.ready) read_constants();
     //   if (m_channel_id == 0){
     //   //if (m_clk == m_debug_clk && m_channel_id == 0){
     //     printf("[predict] bus return \n", bank_idx, rank_idx, n_prepare_latency);
@@ -335,29 +416,31 @@ class QueueAnalizer_CycleAccurate final: public IQueueAnalizer, public Implement
         return 2;
       }
       int cs_lat = 0;
-      int rank_id = req.addr_vec[m_dram->m_levels("rank")];
-      if (m_last_req_rank != rank_id) cs_lat += m_dram->m_timing_vals("nCS");
+      int rank_id = req.addr_vec[K.rank];
+      if (m_last_req_rank != rank_id) cs_lat += K.nCS;
       for (int i = 0; i < pending_rows.size(); i++){
         Clk_t bank_act_cycle = last_act_cycle[pending_rows[i].first];
         int bank_act_row = last_open_row[pending_rows[i].first];
         int ra_temp = pending_rows[i].first / m_rank_bank_num;
-        int additional_latency = cs_lat + (ra_temp != rank_id) * m_dram->m_timing_vals("nCS");
+        int additional_latency = cs_lat + (ra_temp != rank_id) * K.nCS;
         if (bank_act_cycle != -1 && bank_act_row == pending_rows[i].second){
           //already acted
-          if (bank_act_cycle + m_dram->m_timing_vals("nRCD") < m_clk + additional_latency + m_dram->m_timing_vals("nBL64") - bus_th) return 0;
+          if (bank_act_cycle + K.nRCD < m_clk + additional_latency + K.nBL64 - bus_th) return 0;
         }
         else if (bank_act_cycle != -1 && bank_act_row != pending_rows[i].second) {
-          if (m_dram->m_timing_vals("nRPpb") + m_dram->m_timing_vals("nRCD") < additional_latency + m_dram->m_timing_vals("nBL64") - bus_th) return 0;
+          if (K.nRPpb + K.nRCD < additional_latency + K.nBL64 - bus_th) return 0;
         }
         else if (bank_act_cycle == -1){
-          if (m_dram->m_timing_vals("nRCD") < additional_latency + m_dram->m_timing_vals("nBL64") - bus_th) return 0;
+          if (K.nRCD < additional_latency + K.nBL64 - bus_th) return 0;
         }
       }
+      if (m_check_writes && write_blocks(rank_id, cs_lat, m_clk)) return 0;
       return 1;
     }
    
 
     void debug_print(int inp1, int inp2, int inp3){
+      if (!DEBUG_PENDING_ROWS) return;
       int tobeissue = inp1;
       int n_prepare_latency = inp2;
       int m_clk = inp3;

@@ -1,6 +1,7 @@
 #ifndef     RAMULATOR_FRONTEND_PROCESSOR_CONCURRENT_CPUPIM_PIM_CORE_H
 #define     RAMULATOR_FRONTEND_PROCESSOR_CONCURRENT_CPUPIM_PIM_CORE_H
 
+#include <map>
 #include <vector>
 #include <string>
 #include <functional>
@@ -29,6 +30,7 @@ class CCPPIMCore : public Clocked<CCPPIMCore> {
     size_t m_curr_trace_idx = 0;
 
     public:
+      Trace() {}
       Trace(std::string file_path_str);
       const Inst& get_next_inst();
   };
@@ -46,6 +48,22 @@ class CCPPIMCore : public Clocked<CCPPIMCore> {
 
     int m_iteration = 0;
     int m_iteration_counter = 0;
+
+    // Live runs: pim_trace is a list of kernels (*.lib), with one line "<kernel> <nPTL> <trace>" for every kernel and nPTL,
+    // and a line "launches <n>". The kernels are launched in this order, over and over, each once the previous one has
+    // finished in every bank, and the agent picks the setting of every launch.
+    bool m_live = false;
+    bool m_running = false;
+    long m_launch = 0;
+    long m_launches = 0;
+    Clk_t m_ask_at = 0;
+    size_t m_next = 0;
+    std::vector<std::string> m_kernels;
+    std::map<std::pair<int, int>, Trace> m_library;    // (kernel, nPTL) -> commands
+    const Trace* m_kernel = nullptr;
+    static bool is_library(const std::string& path) { return path.size() > 4 && path.compare(path.size() - 4, 4, ".lib") == 0; }
+    void load_library(const std::string& path);
+    void tick_live();
 
 
 

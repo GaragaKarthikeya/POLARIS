@@ -1,6 +1,8 @@
 #ifndef RAMULATOR_DEVICE_SPEC_H
 #define RAMULATOR_DEVICE_SPEC_H
 
+#include <array>
+#include <cstdint>
 #include <string>
 #include <vector>
 #include <unordered_map>
@@ -142,8 +144,19 @@ class SpecDef : public std::vector<std::string_view> {
         throw std::out_of_range("");
       }
     };
+    // Speed: names are nearly always string literals that are looked up again and again. Remember recent ones by address,
+    // and compare the text in case an address was reused for another name.
+    struct Recent { const char* p = nullptr; size_t n = 0; int v = 0; char s[20]; };
+    mutable std::array<Recent, 64> m_recent;
     int operator[](std::string_view name) const {
-      return m_str2int_map.at(name);
+      auto& e = m_recent[(reinterpret_cast<uintptr_t>(name.data()) * 0x9E3779B97F4A7C15ull) >> 58];
+      if (e.p == name.data() && e.n == name.size() && name == std::string_view(e.s, e.n)) return e.v;
+      const int v = m_str2int_map.at(name);
+      if (name.size() <= sizeof(e.s)) {
+        e.p = name.data(); e.n = name.size(); e.v = v;
+        name.copy(e.s, name.size());
+      }
+      return v;
     };
 };
 

@@ -58,6 +58,19 @@ class IPIMDRAM : public IDRAM {
     virtual int get_paused_req_row(const AddrVec_t& addr_vec) = 0;
     virtual void clear_stats(){}
     virtual bool busy(){ return false;}
+
+  /************************************************
+   *       Who holds a command back (asm_counters)
+   ***********************************************/
+  public:
+    enum Blocker: int { NOBODY = 0, BY_PIM = 1, BY_OTHERS = 2 };
+    bool m_track_blocker = false;    // Remember who set the earliest issue time of each command
+    int m_issuer = BY_OTHERS;        // Who issues the current command
+
+    /**
+     * @brief   Returns who keeps this command from being issued in this cycle.
+     */
+    virtual int blocked_by(int command, const AddrVec_t& addr_vec) { return NOBODY; }
 };
 
 }        // namespace Ramulator

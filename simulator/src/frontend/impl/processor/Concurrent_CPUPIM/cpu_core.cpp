@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <filesystem>
 #include <iostream>
 #include <fstream>
@@ -152,13 +153,11 @@ namespace Ramulator
       return;
 
     int index = m_tail_idx;
-    bool have_set = false;
     for (int i = 0; i < m_load; i++)
     {
       if (m_addr_list[index] == addr)
       {
         m_ready_list[index] = true;
-        have_set = true;
       }
       index++;
       if (index == m_depth)
@@ -166,21 +165,6 @@ namespace Ramulator
         index = 0;
       }
     }
-    if (have_set){
-      int _id = m_tail_idx;
-      int first_not_ready = _id;
-      for (int i = 0; i < m_depth; i++){
-        _id++;
-        if (_id == m_depth)
-          _id = 0;
-        if (!m_ready_list[_id]){
-          first_not_ready = _id;
-        }
-      }
-
-        //printf("set ready 0x%x, first_not_ready is %d 0x%x \n", addr, first_not_ready, m_addr_list[first_not_ready]);
-    }
-
   }
 
   bool CCPCPUCore::InstWindow::is_empty()
@@ -195,6 +179,53 @@ namespace Ramulator
     m_num_bubbles = inst.bubble_count;
     m_load_addr = inst.load_addr;
     m_writeback_addr = inst.store_addr;
+  }
+
+  void CCPCPUCore::load_schedule(const std::string& path)
+  {
+    // One line per visit: "<trace> <instructions>"
+    std::ifstream file(path);
+    if (!file.is_open()) throw ConfigurationError("Schedule {} cannot be opened!", path);
+    std::vector<std::string> names;
+    std::string line;
+    while (std::getline(file, line))
+    {
+      std::vector<std::string> tokens;
+      tokenize(tokens, line, " ");
+      if (tokens.size() != 2) throw ConfigurationError("Schedule {}, invalid line: {}", path, line);
+      int app = std::find(names.begin(), names.end(), tokens[0]) - names.begin();
+      if (app == names.size())
+      {
+        names.push_back(tokens[0]);
+        m_apps.push_back(Trace(tokens[0]));
+      }
+      m_visits.push_back({app, std::stol(tokens[1])});
+    }
+    if (m_visits.empty()) throw ConfigurationError("Schedule {} is empty!", path);
+    m_visit = m_visits.size() - 1;   // fetch_next moves on to the first visit
+    fetch_next();
+  }
+
+  void CCPCPUCore::fetch_next()
+  {
+    Addr_t offset = 0;
+    if (!m_visits.empty())
+    {
+      if (m_visit_insts_left <= 0)
+      {
+        m_visit = (m_visit + 1) % m_visits.size();
+        m_app = m_visits[m_visit].app;
+        m_visit_insts_left = m_visits[m_visit].insts;
+      }
+      offset = (Addr_t)(m_app + 1) << 48;
+    }
+    auto inst = m_visits.empty() ? m_trace.get_next_inst() : m_apps[m_app].get_next_inst();
+    m_visit_insts_left -= inst.bubble_count + 1;
+    m_num_bubbles = inst.bubble_count;
+    m_load_addr = inst.load_addr == -1 ? -1 : inst.load_addr + offset;
+    m_load_addr -= m_load_addr % m_llc->m_linesize_bytes;
+    m_writeback_addr = inst.store_addr == -1 ? -1 : inst.store_addr + offset;
+    m_writeback_addr -= m_writeback_addr % m_llc->m_linesize_bytes;
   }
 
   void CCPCPUCore::tick()
@@ -212,6 +243,10 @@ namespace Ramulator
     }
 
     int num_retired = m_window.retire();
+    if (s_have_cleared && num_retired == 0 && m_window.is_head_blocked())
+    {
+      s_stall_cycles++;
+    }
     s_insts_retired += num_retired;
     //if (num_retired > 0)
     //  printf("retired %d \n", s_insts_retired);
@@ -292,12 +327,7 @@ namespace Ramulator
       }
     }
 
-    auto inst = m_trace.get_next_inst();
-    m_num_bubbles = inst.bubble_count;
-    m_load_addr = inst.load_addr;
-    m_load_addr -= m_load_addr % m_llc->m_linesize_bytes;
-    m_writeback_addr = inst.store_addr;
-    m_writeback_addr -= m_writeback_addr % m_llc->m_linesize_bytes;
+    fetch_next();
   }
 
   void CCPCPUCore::receive(Request &req)

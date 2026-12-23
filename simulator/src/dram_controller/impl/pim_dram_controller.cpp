@@ -1,3 +1,4 @@
+#include "base/live_agent.h"
 #include "dram_controller/pim_controller.h"
 #include "memory_system/memory_system.h"
 
@@ -68,6 +69,7 @@ class PIMDRAMController final : public IPIMDRAMController, public Implementation
       m_wr_low_watermark =  param<float>("wr_low_watermark").desc("Threshold for switching back to read mode.").default_val(0.2f);
       m_wr_high_watermark = param<float>("wr_high_watermark").desc("Threshold for switching to write mode.").default_val(0.8f);
       m_additional_read_latency = param<int>("additional_read_latency").desc("Additional read latency.").default_val(0);
+      m_asm_counters = param<bool>("asm_counters").desc("Live runs: count the cycles in which the oldest read of each core waits, and waits behind PIM").default_val(false);
 
       m_scheduler = create_child_ifce<IPIMScheduler>();
       m_refresh = create_child_ifce<IRefreshManager>();    
@@ -85,6 +87,7 @@ class PIMDRAMController final : public IPIMDRAMController, public Implementation
 
     void setup(IFrontEnd* frontend, IMemorySystem* memory_system) override {
       m_dram = memory_system->get_ifce<IPIMDRAM>();
+      m_dram->m_track_blocker = m_asm_counters;
       m_bank_addr_idx = m_dram->m_levels("bank");
       m_priority_buffer.max_size = 512*3 + 32; 
       int n_ra = m_dram->m_organization.count[m_dram->m_levels("rank")];
@@ -183,6 +186,13 @@ class PIMDRAMController final : public IPIMDRAMController, public Implementation
         throw std::runtime_error("Invalid request type!");
       }
       
+      // A CPU request that did not fit is sent again later. Plugins, scheduler and analizer learn of it once it is queued;
+      // COSM informs them at every attempt, so they count such a request several times.
+      if (!is_success && (req.type_id == Request::Type::Read || req.type_id == Request::Type::Write)) {
+        req.arrive = -1;
+        return false;
+      }
+
       //sending pim req is responsed by plugins, update read/write req count in queue
       for (auto plugin : m_plugins) {
         is_success &= plugin->update_send(req);
@@ -258,6 +268,8 @@ class PIMDRAMController final : public IPIMDRAMController, public Implementation
       m_read_req_count = m_read_buffer.size();
       m_write_req_count = m_write_buffer.size();
       m_active_req_count = m_active_buffer.size();
+      m_open_writes = 0;
+      for (auto& r : m_active_buffer) m_open_writes += r.type_id == Request::Type::Write;
 
       // 2. Try to find a request to serve.
       ReqBuffer::iterator req_it;
@@ -276,66 +288,20 @@ class PIMDRAMController final : public IPIMDRAMController, public Implementation
       }
 
 
+      if (m_asm_counters) count_read_waits(request_found, req_it, buffer);
+
       // 4. Finally, issue the commands to serve the request
       if (request_found) {
         // If we find a real request to serve
         if (req_it->is_stat_updated == false) {
           update_request_stats(req_it);
         }
+        m_dram->m_issuer = (buffer != &m_priority_buffer && req_it->type_id > Request::Type::CPURequest) ? IPIMDRAM::BY_PIM : IPIMDRAM::BY_OTHERS;
         m_dram->issue_command(req_it->command, req_it->addr_vec);
         s_cmd_issue_cycle ++;
 
         m_scheduler->update_issued_request(req_it);
         m_queue_analizer->update_issue(*req_it, m_clk);
-
-        std::stringstream ss;
-        for (int i = 0; i < req_it->addr_vec.size(); i++) {
-          ss << req_it->addr_vec[i] << " ";
-        }
-        //if (m_channel_id == 0 &&  m_dram->vec2bankid(req_it->addr_vec) == 0) {
-        //if(true){
-        //if (m_channel_id == 0 && req_it->command != 24) {
-        // if (m_channel_id == 0 && req_it->final_command  == req_it->command){
-        if (m_channel_id == 0){
-          if (m_dram->vec2bankid(req_it->addr_vec) != 0){ 
-            goto skip;
-            // if ((req_it->type_id != Request::Type::Read && req_it->type_id != Request::Type::Write )) goto skip;
-            if (req_it->command != req_it->final_command) goto skip;
-            // if ((req_it->type_id != Request::Type::Read && req_it->type_id != Request::Type::Write ) || req_it->command != req_it->final_command) goto skip;
-            // if ((req_it->type_id != Request::Type::Read && req_it->type_id != Request::Type::Write && req_it->type_id != Request::Type::PIMWriteReg && req_it->type_id != Request::Type::PIMReadReg)) goto skip;
-            // if ((req_it->type_id != Request::Type::Read && req_it->type_id != Request::Type::Write && req_it->type_id != Request::Type::PIMWriteReg && req_it->type_id != Request::Type::PIMReadReg) || req_it->command != req_it->final_command) goto skip;
-            // if ((req_it->type_id != Request::Type::Read && req_it->type_id != Request::Type::Write && (req_it->command <= 13 || req_it->command >= 27)) || req_it->command != req_it->final_command) goto skip;
-            printf("\t\t");
-            if (req_it->command != req_it->final_command) printf("\t\t");
-            // goto skip;
-          }
-        //if (m_channel_id == 0 && req_it->addr_vec[0] == 0 && req_it->addr_vec[1] == 1 && req_it->addr_vec[2] == 0 && req_it->addr_vec[3] == 0) {
-          // std::string from_queue = "none_queue";
-          // if (buffer == &m_read_buffer){
-          //   from_queue = "read_queue";
-          // } else if (buffer == &m_write_buffer){
-          //   from_queue = "write_queue";
-          // } else if (buffer == &m_priority_buffer){
-          //   from_queue = "priority_queue";
-          // } else if (buffer == &m_active_buffer){
-          //   from_queue = "active_buffer";
-          // }
-          // int serial =  std::distance(buffer->begin(), req_it);
-          // printf("[MC %d] [%d] Issuing command: (%d, %d, %d) %s (%d), send at: %d, serial = %d from queue %s\n", m_channel_id, m_clk, req_it->type_id, req_it->command, req_it->final_command, ss.str().c_str(), m_dram->vec2bankid(req_it->addr_vec), req_it->arrive, serial, from_queue.c_str());
-          // int bank_read_req_count = 0;
-          // for (auto rit = m_read_buffer.begin(); rit != m_read_buffer.end(); rit++){
-          //   if (m_dram->vec2bankid(rit->addr_vec) == 0){
-          //     bank_read_req_count++;
-          //   }
-              
-          // }
-          // int serial =  std::distance(buffer->begin(), req_it);
-          printf("[MC %d] [%d] Issuing command: (%d, %d, %d) %s (%d), send at: %d addr 0x%x\n", m_channel_id, m_clk, req_it->type_id, req_it->command, req_it->final_command, ss.str().c_str(), m_dram->vec2bankid(req_it->addr_vec), req_it->arrive, req_it->vaddr);
-        }
-        skip:
-        //else{
-          //printf("\t\t[MC %d] [%d] Issuing command: (%d, %d, %d) %s, req_it 0x%x, buffer 0x%p\n", m_channel_id, m_clk, req_it->type_id, req_it->command, req_it->final_command, ss.str().c_str(), req_it, buffer);
-        //}
 
         // If we are issuing the last command, set depart clock cycle and move the request to the pending queue
         if (req_it->command == req_it->final_command) {
@@ -384,6 +350,40 @@ class PIMDRAMController final : public IPIMDRAMController, public Implementation
 
 
   private:
+    /**
+     * @brief    Counters for the slowdown estimate of ASM: does the oldest waiting read of each core wait behind PIM?
+     * @details
+     * A read waits behind PIM if PIM occupies its bank, if a PIM command has set the earliest time at which the read's next
+     * command may issue, or if that command could issue but a PIM command issues instead.
+     */
+    bool m_asm_counters = false;
+    void count_read_waits(bool request_found, ReqBuffer::iterator& req_it, ReqBuffer* buffer)
+    {
+      const bool is_issuing = request_found && buffer != &m_priority_buffer;
+      const bool pim_issues = is_issuing && req_it->type_id > Request::Type::CPURequest;
+      const int served_core = (is_issuing && !pim_issues) ? req_it->source_id : -1;
+      Request* oldest[LiveAgent::MAX_CORES] = {};
+      for (auto* queue : {&m_read_buffer, &m_active_buffer}) {
+        for (auto& r : *queue) {
+          if (r.type_id != Request::Type::Read || r.source_id < 0 || r.source_id >= LiveAgent::MAX_CORES) continue;
+          auto*& o = oldest[r.source_id];
+          if (!o || r.arrive < o->arrive) o = &r;
+        }
+      }
+      for (int core = 0; core < LiveAgent::MAX_CORES; core++) {
+        const Request* r = oldest[core];
+        if (!r) continue;
+        bool behind_pim = false;
+        if (core != served_core) {
+          const int command = m_dram->get_preq_command(r->final_command, r->addr_vec);
+          const int blocker = m_dram->blocked_by(command, r->addr_vec);
+          behind_pim = blocker == IPIMDRAM::BY_PIM || (blocker == IPIMDRAM::NOBODY && pim_issues);
+        }
+        LiveAgent::get().read_wait[core][0] ++;
+        LiveAgent::get().read_wait[core][1] += behind_pim;
+      }
+    }
+
     /**
      * @brief    Helper function to check if a request is hitting an open row
      * @details

@@ -29,6 +29,7 @@ class IPIMDRAMController : public IDRAMController {
     size_t m_read_req_count = 0;
     size_t m_write_req_count = 0;
     size_t m_active_req_count = 0;
+    size_t m_open_writes = 0;      // CPU writes whose row was opened for them and whose data has not been sent yet
     virtual void tick() = 0;
 
     template <class T>

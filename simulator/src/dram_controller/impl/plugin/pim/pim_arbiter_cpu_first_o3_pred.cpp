@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <fstream>
 
+#include "base/live_agent.h"
 #include "dram_controller/pim_controller.h"
 #include "dram_controller/pim_scheduler.h"
 #include "dram_controller/pim_plugin.h"
@@ -64,12 +65,44 @@ class PIMArbiter_CPUFirstO3Predict final: public IPIMControllerPlugin, public Im
     // timing valse
     Clk_t m_min_pim_task;
 
+    // CPU writes: PIM transfers wait while a CPU write whose row is open has not sent its data. After a PIM transfer, the
+    // write has to wait longer than the next transfer, so back-to-back transfers would lock it out.
+    bool m_hold_for_writes = false;
+    bool transfers_held() const { return m_hold_for_writes && m_ctrl->m_open_writes > 0; }
+
+    // Live runs: the setting comes from the agent. nPTL is a timing of the DRAM model, read when a command is issued.
+    long m_setting_version = 0;
+    int m_nptl = 0;
+    void live_update() {
+      auto& agent = LiveAgent::get();
+      if (!agent.enabled) return;
+      m_dram->m_timing_vals("nPTL") = m_nptl;
+      long pending = m_pim_buffer.size() + m_pim_io_buffer.size() + m_send_buffer.size() + m_paused_banks.size() + m_dram->busy();
+      for (int b = 0; b < m_bank_num; b++) pending += !m_pim_task_manager.isVoid(b);
+      agent.pim_pending[m_ctrl->m_channel_id] = pending;
+      if (agent.version != m_setting_version){
+        m_setting_version = agent.version;
+        m_analizer->set_knobs(agent.setting.pred_th, agent.setting.bus_th, agent.setting.io_send_interval);
+        m_idle_threshold = agent.setting.idle_threshold;
+        m_nptl = agent.setting.nPTL;
+      }
+    }
+
+    // Log of the PIM loads and stores issued in each window of DRAM cycles
+    std::string m_window_log_name;
+    std::FILE* m_window_log = nullptr;
+    Clk_t m_window_len = 4000;
+    long m_window_count = 0;
+
   public:
     void init() override {
       m_pim_task_file_name = param<std::string>("pim_task_file_name").desc("The name of the pim task file").default_val("pim_task.txt");
       //m_pim_data_width = param<int>("pim_data_width").desc("The width of the pim data").default_val(64);
       m_polling_interval = param<Clk_t>("polling_interval").desc("The interval of polling").default_val(50);
       m_idle_threshold = param<Clk_t>("idle_threshold").desc("The threshold of idle time").default_val(50);
+      m_hold_for_writes = param<bool>("hold_for_writes").desc("PIM transfers wait for a CPU write whose row is open").default_val(false);
+      m_window_log_name = param<std::string>("window_log").desc("Path prefix of a log of PIM loads and stores per window (empty: off)").default_val("");
+      m_window_len = param<Clk_t>("window_len").desc("Length of these windows").default_val(4000);
     };
 
     void setup(IFrontEnd* frontend, IMemorySystem* memory_system) override {
@@ -116,12 +149,20 @@ class PIMArbiter_CPUFirstO3Predict final: public IPIMControllerPlugin, public Im
 
       m_min_pim_task = m_dram->m_timing_vals("nRPpb") + m_dram->m_timing_vals("nRCD") + m_dram->m_timing_vals("nCCD") + m_dram->m_timing_vals("nPTPL");
 
+      m_nptl = m_dram->m_timing_vals("nPTL");
+      if (!m_window_log_name.empty()) m_window_log = std::fopen((m_window_log_name + "_ch" + std::to_string(channel_id) + ".txt").c_str(), "w");
+
       register_stat(s_block_pause_count).name("block_pause_count_" + std::to_string(channel_id));
     };
 
     void update_tick(bool& request_found, ReqBuffer::iterator& req_it, ReqBuffer*& req_buffer) override {
       m_clk ++;
       s_polling_counter ++;
+      live_update();
+      if (m_window_log && m_clk % m_window_len == 0){
+        std::fprintf(m_window_log, "%ld %ld\n", (long)m_clk, m_window_count);
+        m_window_count = 0;
+      }
 
       bool need_pause = false;
       bool FLAG = false;
@@ -170,7 +211,7 @@ class PIMArbiter_CPUFirstO3Predict final: public IPIMControllerPlugin, public Im
           }
         }
         else if (req_it->command == m_dram->m_commands("RD64") || req_it->command == m_dram->m_commands("WR64")){
-          if (m_analizer->predict_bus(*req_it, m_clk) == 2){
+          if (!transfers_held() && m_analizer->predict_bus(*req_it, m_clk) == 2){
             std::vector<bool> bced(m_bank_num, false);
             for (auto req_it_temp = m_pim_io_buffer.begin(); req_it_temp != m_pim_io_buffer.end(); req_it_temp++){
               if (is_barrier_req(req_it_temp->type_id)) break;
@@ -232,7 +273,7 @@ class PIMArbiter_CPUFirstO3Predict final: public IPIMControllerPlugin, public Im
               all_rank_checked ++;
 
               // if (!can_send_io_req) continue;
-              if (!m_analizer->predict_bus(*req_it_temp, m_clk)) continue;
+              if (transfers_held() || !m_analizer->predict_bus(*req_it_temp, m_clk)) continue;
               // try to send
               req_it_temp->command = m_dram->get_preq_command(req_it_temp->final_command, req_it_temp->addr_vec);
               if (m_dram->check_ready(req_it_temp->command, req_it_temp->addr_vec)) {
@@ -340,7 +381,7 @@ class PIMArbiter_CPUFirstO3Predict final: public IPIMControllerPlugin, public Im
               }
               
               // if (is_pim_reg_io_req(req_it_temp->type_id) && ! can_send_io_req) continue;
-              if (is_pim_reg_io_req(req_it_temp->type_id) && !m_analizer->predict_bus(*req_it_temp, m_clk)) continue;
+              if (is_pim_reg_io_req(req_it_temp->type_id) && (transfers_held() || !m_analizer->predict_bus(*req_it_temp, m_clk))) continue;
               // if there is a read / act in the same rank, do not send pim write!
               // if (!m_ctrl->m_is_write_mode) {
               //   int bank_num_per_rank = m_bank_num / m_rank_num;
@@ -443,6 +484,7 @@ class PIMArbiter_CPUFirstO3Predict final: public IPIMControllerPlugin, public Im
               req_it = req_it_temp;
               request_found = true;
               req_buffer = &m_pim_buffer;
+              if ((req_it->type_id == Request::Type::PIMLoad || req_it->type_id == Request::Type::PIMStore) && req_it->command == req_it->final_command) m_window_count ++;
               break;
             }
           }
@@ -567,16 +609,23 @@ class PIMArbiter_CPUFirstO3Predict final: public IPIMControllerPlugin, public Im
       if (send0_issue1 == true){//issue
         int bank_idx = m_dram->vec2bankid(req_it->addr_vec);
         if (req_it->type_id == Request::Type::Read || req_it->type_id == Request::Type::Write) {
+          // Count per request: a request moves from the waiting to the activated requests with its first opening command, and
+          // its final command removes it from the count that it is in. COSM chooses the count by the state of the bank. When
+          // reads and writes interleave, the final command of one request can then lower the count of another one, a read that
+          // was served stays counted, and PIM never runs in that bank again.
           if (m_dram->m_command_meta(req_it->command).is_opening){
-            m_act_req_count_in_queue[bank_idx] ++;
-            if (req_it->type_id == Request::Type::Read) {
-              m_read_req_count_in_queue[bank_idx]--;
-            } else if (req_it->type_id == Request::Type::Write) {
-              m_write_req_count_in_queue[bank_idx]--;
+            if (!req_it->arb_acted){
+              req_it->arb_acted = true;
+              m_act_req_count_in_queue[bank_idx] ++;
+              if (req_it->type_id == Request::Type::Read) {
+                m_read_req_count_in_queue[bank_idx]--;
+              } else if (req_it->type_id == Request::Type::Write) {
+                m_write_req_count_in_queue[bank_idx]--;
+              }
             }
           }
           else if (req_it->command == req_it->final_command){
-            if (m_act_req_count_in_queue[bank_idx] > 0){
+            if (req_it->arb_acted){
               m_act_req_count_in_queue[bank_idx] --;
             }
             else{

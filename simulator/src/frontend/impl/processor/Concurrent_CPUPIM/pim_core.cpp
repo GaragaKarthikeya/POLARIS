@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <filesystem>
 #include <iostream>
 #include <fstream>
@@ -5,6 +6,7 @@
 #include <spdlog/spdlog.h>
 
 #include "base/exception.h"
+#include "base/live_agent.h"
 #include "base/utils.h"
 #include "frontend/impl/processor/Concurrent_CPUPIM/pim_core.h"
 #include "frontend/impl/processor/Concurrent_CPUPIM/llc.h"
@@ -138,8 +140,61 @@ namespace Ramulator
     return inst;
   }
 
-  CCPPIMCore::CCPPIMCore(int id, std::string trace_path, int iteration) : m_id(id), m_trace(trace_path), m_iteration(iteration)
+  void CCPPIMCore::load_library(const std::string& path)
   {
+    std::ifstream file(path);
+    if (!file.is_open()) throw ConfigurationError("Kernel list {} cannot be opened!", path);
+    std::string line;
+    while (std::getline(file, line))
+    {
+      std::vector<std::string> tokens;
+      tokenize(tokens, line, " ");
+      if (tokens.size() == 2 && tokens[0] == "launches") m_launches = std::stol(tokens[1]);
+      if (tokens.size() != 3) continue;
+      int kernel = std::find(m_kernels.begin(), m_kernels.end(), tokens[0]) - m_kernels.begin();
+      if (kernel == m_kernels.size()) m_kernels.push_back(tokens[0]);
+      m_library.emplace(std::make_pair(kernel, std::stoi(tokens[1])), Trace(tokens[2]));
+    }
+    if (m_kernels.empty() || m_launches <= 0) throw ConfigurationError("Kernel list {} is incomplete!", path);
+  }
+
+  void CCPPIMCore::tick_live()
+  {
+    auto& agent = LiveAgent::get();
+    if (!m_running)
+    {
+      if (m_launch == 0 && m_clk < agent.start_delay) return;
+      if (m_launch > 0 && (m_clk < m_ask_at || !agent.drained())) return;   // the barrier: every bank has to finish first
+      int nptl = agent.next(m_launch, m_clk, m_launch < m_launches);
+      if (nptl < 0)
+      {
+        s_trace_finished = true;
+        s_cycle_trace_finished = m_clk;
+        return;
+      }
+      m_kernel = &m_library.at({m_launch % m_kernels.size(), nptl});
+      m_next = 0;
+      m_running = true;
+      return;
+    }
+    const auto& inst = m_kernel->m_trace[m_next];
+    Request request(inst.addr, inst.type);
+    if (!m_memory_system->send(request)) return;
+    if (++m_next == m_kernel->m_trace.size())
+    {
+      m_running = false;
+      m_launch++;
+      m_ask_at = m_clk + 32;   // the arbiters count their pending work once per DRAM cycle
+    }
+  }
+
+  CCPPIMCore::CCPPIMCore(int id, std::string trace_path, int iteration) : m_id(id), m_trace(is_library(trace_path) ? Trace() : Trace(trace_path)), m_iteration(iteration), m_live(is_library(trace_path))
+  {
+    if (m_live)
+    {
+      load_library(trace_path);
+      return;
+    }
     // Fetch the instructions and addresses for tick 0
     auto inst = m_trace.get_next_inst();
     m_inst_type = inst.type;
@@ -160,6 +215,12 @@ namespace Ramulator
     if (s_trace_finished)
     {
       return; 
+    }
+
+    if (m_live)
+    {
+      tick_live();
+      return;
     }
 
     if (m_inst_type == Request::Type::PIMTask)

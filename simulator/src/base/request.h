@@ -45,6 +45,7 @@ struct Request {
 
   Clk_t arrive = -1;   // Clock cycle when the request arrive at the memory controller
   Clk_t depart = -1;   // Clock cycle when the request depart the memory controller
+  bool arb_acted = false;   // The PIM arbiter counts this request as activated, no longer as waiting
 
   std::array<int, 4> scratchpad = { 0 };    // A scratchpad for the request
 

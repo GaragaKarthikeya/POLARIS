@@ -86,6 +86,9 @@ class CCPCPUCore : public Clocked<CCPCPUCore> {
        * @return false Otherwise.
        */
       bool is_empty();
+
+      // The oldest instruction waits for its data
+      bool is_head_blocked() const { return m_load > 0 && !m_ready_list[m_tail_idx]; }
   };
 
   private:
@@ -107,6 +110,16 @@ class CCPCPUCore : public Clocked<CCPCPUCore> {
     int m_cpu_warmup_round = 0;
     int m_max_warm_insts = 10000;
 
+    // Application switching: the core runs one visit after the other, over and over. Each application keeps its position in
+    // its trace and has its own address range.
+    struct Visit { int app; long insts; };
+    std::vector<Visit> m_visits;
+    std::vector<Trace> m_apps;
+    size_t m_visit = 0;
+    long m_visit_insts_left = 0;
+    int m_app = 0;
+    void fetch_next();       // takes the next instruction from the trace of the running application
+
   /************************************************
    *              Core Statistics
    ***********************************************/
@@ -115,6 +128,7 @@ class CCPCPUCore : public Clocked<CCPCPUCore> {
     size_t s_insts_retired = 0; 
     size_t s_cycles_recorded = 0; 
     Clk_t  s_mem_access_cycles = 0; 
+    size_t s_stall_cycles = 0;   // cycles in which nothing retires because the oldest instruction waits for its data
     bool s_have_cleared = false;
 
   public:
@@ -140,10 +154,16 @@ class CCPCPUCore : public Clocked<CCPCPUCore> {
        */
     bool is_finished();
 
-    bool is_warmup_finished() { return s_insts_retired >= m_cpu_warmup_round * m_trace.m_total_insts || s_insts_retired >= m_max_warm_insts; }
+    void load_schedule(const std::string& path);
+
+    bool is_warmup_finished() {
+      if (!m_visits.empty()) return s_insts_retired >= m_max_warm_insts;
+      return s_insts_retired >= m_cpu_warmup_round * m_trace.m_total_insts || s_insts_retired >= m_max_warm_insts;
+    }
 
     void clear_stats(){
       s_mem_access_cycles = 0;
+      s_stall_cycles = 0;
       s_insts_retired = 0;
       s_have_cleared = true;
     }

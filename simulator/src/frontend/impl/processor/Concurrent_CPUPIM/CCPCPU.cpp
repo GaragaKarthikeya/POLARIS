@@ -1,5 +1,7 @@
+#include <algorithm>
 #include <functional>
 
+#include "base/live_agent.h"
 #include "base/utils.h"
 #include "frontend/frontend.h"
 #include "translation/translation.h"
@@ -21,6 +23,10 @@ class ConcurrentCPUPIM final : public IFrontEnd, public Implementation {
 
     int m_num_cores = -1;
     std::vector<CCPCPUCore*> m_cores;
+    std::vector<CCPCPUCore*> m_order;    // order in which the cores access the LLC in this cycle
+    bool m_llc_fair = false;
+    std::FILE* m_progress_log = nullptr;
+    Clk_t m_progress_every = 1000;
     CCPPIMCore* m_pim_core;
     CCPLLC* m_llc;
     int m_cpu_warmup_round = 0;
@@ -63,6 +69,8 @@ class ConcurrentCPUPIM final : public IFrontEnd, public Implementation {
       int llc_capacity_per_core = parse_capacity_str(param<std::string>("llc_capacity_per_core").desc("LLC capacity per core.").default_val("2MB"));
       int llc_num_mshr_per_core = param<int>("llc_num_mshr_per_core").desc("Number of LLC MSHR entries per core.").default_val(16);
 
+      m_llc_fair = param<bool>("llc_fair").desc("The core that got its last miss slot least recently accesses the LLC first (false: core 0 always first).").default_val(false);
+
       // Simulation parameters
       m_num_expected_insts = param<int>("num_expected_insts").desc("Number of instructions that the frontend should execute.").required();
       //if (m_finish_when_pim_finished){
@@ -96,6 +104,39 @@ class ConcurrentCPUPIM final : public IFrontEnd, public Implementation {
         CCPCPUCore* core = new CCPCPUCore(id, ipc, depth, m_num_expected_insts, m_cpu_warmup_round, m_max_warmup_trace, trace_list[id], m_translation, m_llc);
         core->m_callback = [this](Request& req){return this->receive(req);} ;
         m_cores.push_back(core);
+      }
+      m_order = m_cores;
+      m_llc->m_last_grant.assign(m_num_cores, -1);
+
+      // Application switching: one schedule per core
+      if (m_config["cpu_schedules"]) {
+        auto schedules = m_config["cpu_schedules"].as<std::vector<std::string>>();
+        for (int id = 0; id < m_num_cores && id < schedules.size(); id++) m_cores[id]->load_schedule(schedules[id]);
+      }
+
+      // Every progress_every cycles after the warm-up, one line per core: "<cycle> <core> <instructions> <application>"
+      std::string progress_log = param<std::string>("progress_log").desc("Path of the progress log (empty: off).").default_val("");
+      m_progress_every = param<int>("progress_every").desc("CPU cycles between two samples of the progress log.").default_val(1000);
+      if (!progress_log.empty()) m_progress_log = std::fopen(progress_log.c_str(), "w");
+
+      // Live runs: an agent outside the simulator picks the setting of every PIM kernel (base/live_agent.h)
+      std::string agent_to = param<std::string>("agent_to").desc("Pipe to the agent (empty: no agent).").default_val("");
+      std::string agent_from = param<std::string>("agent_from").desc("Pipe from the agent.").default_val("");
+      int agent_delay = param<int>("agent_delay").desc("CPU cycle before which the first kernel does not start.").default_val(0);
+      if (!agent_to.empty()) {
+        auto& agent = LiveAgent::get();
+        agent.counters = [this] {
+          std::vector<LiveAgent::Counters> counters;
+          for (int id = 0; id < m_num_cores; id++) {
+            counters.push_back({(long)m_cores[id]->s_insts_retired, (double)m_cores[id]->s_stall_cycles});
+            if (id < LiveAgent::MAX_CORES) {
+              counters.back().wait = LiveAgent::get().read_wait[id][0];
+              counters.back().pim_wait = LiveAgent::get().read_wait[id][1];
+            }
+          }
+          return counters;
+        };
+        agent.connect(agent_to, agent_from, agent_delay);
       }
 
       m_logger = Logging::create_logger("O3CPU");
@@ -145,13 +186,22 @@ class ConcurrentCPUPIM final : public IFrontEnd, public Implementation {
         }
       }
 
-      for (auto core : m_cores) {
+      if (m_llc_fair && m_num_cores > 1) {
+        std::stable_sort(m_order.begin(), m_order.end(), [this](CCPCPUCore* a, CCPCPUCore* b) { return m_llc->m_last_grant[a->m_id] < m_llc->m_last_grant[b->m_id]; });
+      }
+      for (auto core : m_order) {
         core->tick();
       }
 
       m_llc->tick();
       
       m_pim_core->tick();
+
+      if (m_progress_log && s_simulation_phase == 1 && (m_clk - s_simulation_start_clk) % m_progress_every == 0) {
+        for (auto core : m_cores) {
+          std::fprintf(m_progress_log, "%ld %d %ld %d\n", (long)(m_clk - s_simulation_start_clk), core->m_id, (long)core->s_insts_retired, core->m_app);
+        }
+      }
     }
 
     void receive(Request& req) {
@@ -163,7 +213,7 @@ class ConcurrentCPUPIM final : public IFrontEnd, public Implementation {
         r.depart = req.depart;
         m_cores[r.source_id]->receive(r);
       }
-      m_llc->m_receive_requests[req.addr].clear();
+      m_llc->m_receive_requests.erase(req.addr);   // COSM clears the list only, which leaves an empty one for every address
     };
 
     bool is_finished() override {
@@ -176,6 +226,10 @@ class ConcurrentCPUPIM final : public IFrontEnd, public Implementation {
         }
       }
       if (m_test_mode != "cpu"){
+        // Speed: checked before the controllers, which are looked up by name
+        if (!m_pim_core->is_finished()){
+          return false;
+        }
         int num_channels = m_memory_system->get_ifce<IDRAM>()->get_level_size("channel");
         for (int i = 0; i < num_channels; i++)
         {
@@ -184,9 +238,6 @@ class ConcurrentCPUPIM final : public IFrontEnd, public Implementation {
           {
             return false;
           }
-        }
-        if (!m_pim_core->is_finished()){
-          return false;
         }
       }
       for (auto core : m_cores) {
